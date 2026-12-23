@@ -502,24 +502,51 @@
     const HISTORY_STORAGE_KEY = 'counseling_helper_history_v2';
     const API_KEY_STORAGE_KEY = 'counseling_helper_gemini_api_key';
     const API_MODEL_STORAGE_KEY = 'counseling_helper_gemini_model';
+    const APP_VERSION = 'v2.3';
 
     // 目前支援免費層且穩定的預設模型清單（依序自動備援切換）
     const DEFAULT_FALLBACK_MODELS = [
       'gemini-3.5-flash-lite',
       'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
       'gemini-helium',
       'gemini-3-flash-preview',
       'gemini-2.5-flash-lite'
     ];
 
     const MODEL_SELECT_OPTIONS = [
-      { id: 'auto', label: '自動選擇最佳模型（推薦，失敗自動切換）' },
+      { id: 'auto', label: '自動選擇最佳模型（推薦，自動偵測並備援切換）' },
       { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite（快速・免費額度推薦）' },
       { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash（高品質・免費額度）' },
+      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash（免費額度）' },
+      { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite（輕量・免費額度）' },
+      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen（免費額度）' },
       { id: 'gemini-helium', label: 'Gemini Helium（最新主力・免費額度）' },
       { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
       { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite（舊專案備援）' }
     ];
+
+    // 清除 API Key 可能夾帶的空白、換行或隱藏零寬字元
+    const cleanApiKey = (rawKey) => (rawKey || '').replace(/[\s\u200B-\u200D\uFEFF]/g, '');
+
+    // 從 Gemini 回應安全萃取最終文字（自動過濾思考型模型的 thought 區塊，避免 JSON 解析失敗）
+    const extractTextFromGeminiResponse = (data) => {
+      const parts = data?.candidates?.[0]?.content?.parts;
+      if (!Array.isArray(parts) || parts.length === 0) return '';
+      const nonThoughtTexts = parts
+        .filter((p) => !p?.thought && typeof p?.text === 'string')
+        .map((p) => p.text);
+      if (nonThoughtTexts.length > 0) {
+        return nonThoughtTexts.join('').trim();
+      }
+      return parts
+        .filter((p) => typeof p?.text === 'string')
+        .map((p) => p.text)
+        .join('')
+        .trim();
+    };
 
     // 安全解析 AI 回傳之 JSON（自動去除可能附帶的 Markdown 程式碼區塊）
     const safeParseJsonResponse = (rawText) => {
@@ -537,7 +564,10 @@
         if (start !== -1 && end > start) {
           return JSON.parse(cleaned.slice(start, end + 1));
         }
-        throw new Error('JSON_PARSE_ERROR');
+        const err = new Error('JSON_PARSE_ERROR');
+        err.code = 'JSON_PARSE_ERROR';
+        err.detail = `AI 回傳非標準 JSON：${cleaned.slice(0, 120)}`;
+        throw err;
       }
     };
 
@@ -598,8 +628,9 @@
       });
       const [modelDraft, setModelDraft] = useState(selectedModel);
       const [activeModelName, setActiveModelName] = useState('');
+      const [discoveredModels, setDiscoveredModels] = useState([]);
       const [isTestingApi, setIsTestingApi] = useState(false);
-      const [apiTestResult, setApiTestResult] = useState(null); // { ok: boolean, message: string }
+      const [apiTestResult, setApiTestResult] = useState(null); // { ok: boolean, message: string, detail?: string }
       const [showApiModal, setShowApiModal] = useState(false);
 
       const [outputStyle, setOutputStyle] = useState('bullet');
@@ -765,25 +796,111 @@
       // Gemini API 呼叫（自動模型備援、動態模型探索與精準錯誤診斷）
       // =======================================================================
       const discoverAvailableModels = async (key) => {
+        let res;
         try {
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
-          if (!res.ok) return [];
-          const data = await res.json();
-          const models = Array.isArray(data.models) ? data.models : [];
-          return models
-            .filter((m) => {
-              const name = (m.name || '').toLowerCase();
-              const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
-              return (
-                methods.includes('generateContent') &&
-                name.includes('gemini') &&
-                !/(tts|image|audio|embedding|live|transcribe|robotics|computer-use|deep-research|vision|aqa)/i.test(name)
-              );
-            })
-            .map((m) => m.name.replace(/^models\//, ''));
-        } catch {
-          return [];
+          res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+        } catch (fetchErr) {
+          const netErr = new Error('NETWORK_ERROR');
+          netErr.code = 'NETWORK_ERROR';
+          netErr.detail = fetchErr?.message || '瀏覽器無法連線至 generativelanguage.googleapis.com';
+          throw netErr;
         }
+
+        if (!res.ok) {
+          let errMsg = '';
+          let errStatus = '';
+          try {
+            const errJson = await res.json();
+            errMsg = errJson?.error?.message || '';
+            errStatus = errJson?.error?.status || '';
+          } catch {}
+          const err = new Error(errMsg || `HTTP_${res.status}`);
+          err.httpStatus = res.status;
+          err.apiStatus = errStatus;
+          err.detail = errMsg || `HTTP ${res.status}`;
+          err.code =
+            res.status === 400 || res.status === 401 || res.status === 403
+              ? 'INVALID_API_KEY'
+              : 'LIST_FAILED';
+          throw err;
+        }
+
+        const data = await res.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+        const usable = models
+          .filter((m) => {
+            const name = (m.name || '').toLowerCase();
+            const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+            return (
+              methods.includes('generateContent') &&
+              (name.includes('gemini') || name.includes('gemma')) &&
+              !/(tts|image|audio|embedding|live|transcribe|robotics|computer-use|deep-research|vision|aqa|nano-banana|veo|imagen|lyria)/i.test(name)
+            );
+          })
+          .map((m) => m.name.replace(/^models\//, ''));
+
+        const scoreModel = (id) => {
+          const lower = id.toLowerCase();
+          if (lower.includes('3.5-flash-lite')) return 1;
+          if (lower.includes('3.8-flash')) return 2;
+          if (lower.includes('flash-lite')) return 3;
+          if (lower.includes('flash')) return 4;
+          if (lower.includes('hydrogen')) return 5;
+          if (lower.includes('helium')) return 6;
+          if (lower.includes('gemma')) return 7;
+          return 8;
+        };
+
+        const sorted = usable.sort((a, b) => scoreModel(a) - scoreModel(b));
+        setDiscoveredModels(sorted);
+        return sorted;
+      };
+
+      const buildModelPayload = (modelName, promptText, isJson, systemInstructionText, customSchema, useStrictSchema = true) => {
+        const isGemma = modelName.toLowerCase().includes('gemma');
+        const schemaKeys = customSchema?.properties
+          ? Object.keys(customSchema.properties)
+          : ['short', 'standard', 'detailed'];
+
+        let finalPrompt = promptText;
+        if (isGemma && systemInstructionText) {
+          finalPrompt = `${systemInstructionText}\n\n${finalPrompt}`;
+        }
+        if (isJson && (!useStrictSchema || isGemma)) {
+          finalPrompt += `\n\n【重要輸出格式】：請只輸出合法的 JSON 物件，不要加任何前言、結語或 Markdown 符號，必須包含以下鍵值：${schemaKeys.join(', ')}。`;
+        }
+
+        const payload = {
+          contents: [{ parts: [{ text: finalPrompt }] }],
+          generationConfig: {
+            maxOutputTokens: 8192
+          }
+        };
+
+        if (systemInstructionText && !isGemma) {
+          payload.systemInstruction = { parts: [{ text: systemInstructionText }] };
+        }
+
+        if (isJson && !isGemma) {
+          payload.generationConfig.responseMimeType = 'application/json';
+          if (useStrictSchema) {
+            const rawSchema = customSchema || {
+              type: 'OBJECT',
+              properties: {
+                short: { type: 'STRING' },
+                standard: { type: 'STRING' },
+                detailed: { type: 'STRING' }
+              }
+            };
+            const { propertyOrdering, ...cleanSchema } = rawSchema;
+            if (!cleanSchema.required && cleanSchema.properties) {
+              cleanSchema.required = Object.keys(cleanSchema.properties);
+            }
+            payload.generationConfig.responseSchema = cleanSchema;
+          }
+        }
+
+        return payload;
       };
 
       const requestSingleModel = async (modelName, key, payload) => {
@@ -795,9 +912,10 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
-        } catch {
+        } catch (fetchErr) {
           const netErr = new Error('NETWORK_ERROR');
           netErr.code = 'NETWORK_ERROR';
+          netErr.detail = fetchErr?.message || '瀏覽器無法連線至 generativelanguage.googleapis.com';
           throw netErr;
         }
 
@@ -810,17 +928,18 @@
             apiErrStatus = errJson?.error?.status || '';
           } catch {}
 
-          const isKeyError =
+          const isExplicitKeyError =
             response.status === 401 ||
-            response.status === 403 ||
-            /API[_ ]?KEY|permission|unauthenticated|invalid.*key/i.test(`${apiErrStatus} ${apiErrMsg}`);
+            /API_KEY_INVALID|API key not valid|API key expired|invalid api key/i.test(`${apiErrStatus} ${apiErrMsg}`);
 
           const err = new Error(apiErrMsg || `HTTP_${response.status}`);
           err.httpStatus = response.status;
           err.apiStatus = apiErrStatus;
-          err.detail = apiErrMsg;
-          err.code = isKeyError
+          err.detail = apiErrMsg || `HTTP ${response.status}`;
+          err.code = isExplicitKeyError
             ? 'INVALID_API_KEY'
+            : response.status === 403
+            ? 'FORBIDDEN'
             : response.status === 404
             ? 'MODEL_NOT_FOUND'
             : response.status === 429
@@ -832,10 +951,12 @@
         }
 
         const data = await response.json();
-        const textResult = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        const textResult = extractTextFromGeminiResponse(data);
         if (!textResult) {
+          const blockReason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || '';
           const emptyErr = new Error('EMPTY_RESULT');
           emptyErr.code = 'EMPTY_RESULT';
+          emptyErr.detail = blockReason ? `模型未回傳文字（原因：${blockReason}）` : '模型回傳內容為空';
           throw emptyErr;
         }
         return textResult;
@@ -849,7 +970,7 @@
         overrideKey = null,
         overrideModel = null
       ) => {
-        const effectiveKey = (overrideKey !== null ? overrideKey : apiKey).trim();
+        const effectiveKey = cleanApiKey(overrideKey !== null ? overrideKey : apiKey);
         if (!effectiveKey) {
           setApiKeyDraft('');
           setModelDraft(selectedModel);
@@ -860,32 +981,6 @@
           throw noKeyErr;
         }
 
-        const payload = {
-          contents: [{ parts: [{ text: promptText }] }]
-        };
-        if (systemInstructionText) {
-          payload.systemInstruction = { parts: [{ text: systemInstructionText }] };
-        }
-        if (isJson) {
-          const rawSchema = customSchema || {
-            type: 'OBJECT',
-            properties: {
-              short: { type: 'STRING' },
-              standard: { type: 'STRING' },
-              detailed: { type: 'STRING' }
-            }
-          };
-          // 僅保留標準 OpenAPI Schema 欄位，避免不同模型因 propertyOrdering 回傳 400
-          const { propertyOrdering, ...cleanSchema } = rawSchema;
-          if (!cleanSchema.required && cleanSchema.properties) {
-            cleanSchema.required = Object.keys(cleanSchema.properties);
-          }
-          payload.generationConfig = {
-            responseMimeType: 'application/json',
-            responseSchema: cleanSchema
-          };
-        }
-
         const preferred = overrideModel !== null ? overrideModel : selectedModel;
         const candidateModels =
           preferred && preferred !== 'auto'
@@ -894,25 +989,42 @@
 
         let lastError = null;
         const triedModels = new Set();
+        const attemptLogs = [];
 
         const tryModelList = async (modelsToTry) => {
           for (const modelName of modelsToTry) {
             if (triedModels.has(modelName)) continue;
             triedModels.add(modelName);
+
             try {
+              const payload = buildModelPayload(modelName, promptText, isJson, systemInstructionText, customSchema, true);
               const textResult = await requestSingleModel(modelName, effectiveKey, payload);
               const parsed = isJson ? safeParseJsonResponse(textResult) : textResult;
               setActiveModelName(modelName);
               return parsed;
             } catch (err) {
+              // 若為 JSON 模式且因 schema 或解析失敗，立即用寬鬆 JSON 模式再試一次該模型
+              if (isJson && (err.code === 'BAD_REQUEST' || err.code === 'JSON_PARSE_ERROR')) {
+                try {
+                  const relaxedPayload = buildModelPayload(modelName, promptText, true, systemInstructionText, customSchema, false);
+                  const relaxedText = await requestSingleModel(modelName, effectiveKey, relaxedPayload);
+                  const relaxedParsed = safeParseJsonResponse(relaxedText);
+                  setActiveModelName(modelName);
+                  return relaxedParsed;
+                } catch (retryErr) {
+                  err = retryErr;
+                }
+              }
+
               lastError = err;
-              // 金鑰錯誤或無網路時直接中止，不再重複浪費時間
+              attemptLogs.push(`${modelName} → ${err.httpStatus || err.code}: ${(err.detail || err.message || '').slice(0, 90)}`);
+
               if (err.code === 'INVALID_API_KEY' || err.code === 'NETWORK_ERROR') {
+                err.attemptLogs = attemptLogs;
                 throw err;
               }
-              // 若為暫時性 503/500，先短暫等待後換下一個備援模型
               if (err.code === 'SERVER_BUSY') {
-                await new Promise((r) => setTimeout(r, 900));
+                await new Promise((r) => setTimeout(r, 800));
               }
             }
           }
@@ -922,52 +1034,66 @@
         const firstPass = await tryModelList(candidateModels);
         if (firstPass !== null) return firstPass;
 
-        // 若預設清單皆回傳 404/額度受限，動態查詢該 API Key 可用的最新模型作最後備援
-        if (lastError && (lastError.code === 'MODEL_NOT_FOUND' || lastError.code === 'RATE_LIMIT')) {
+        // 備援清單皆失敗時，向 Google 即時查詢此金鑰真正開放的模型清單再嘗試
+        try {
           const discovered = await discoverAvailableModels(effectiveKey);
-          const extraModels = discovered.filter((m) => !triedModels.has(m)).slice(0, 3);
+          const extraModels = discovered.filter((m) => !triedModels.has(m)).slice(0, 4);
           if (extraModels.length > 0) {
             const secondPass = await tryModelList(extraModels);
             if (secondPass !== null) return secondPass;
           }
+        } catch (discoverErr) {
+          attemptLogs.push(`查詢可用模型失敗 → ${discoverErr.httpStatus || discoverErr.code}: ${discoverErr.detail || discoverErr.message}`);
+          if (discoverErr.code === 'INVALID_API_KEY' || discoverErr.code === 'NETWORK_ERROR') {
+            discoverErr.attemptLogs = attemptLogs;
+            throw discoverErr;
+          }
         }
 
-        throw lastError || new Error('UNKNOWN_API_ERROR');
+        const finalErr = lastError || new Error('UNKNOWN_API_ERROR');
+        finalErr.attemptLogs = attemptLogs;
+        throw finalErr;
       };
 
       const handleTestApiConnection = async () => {
-        const testKey = apiKeyDraft.trim();
+        const testKey = cleanApiKey(apiKeyDraft);
         if (!testKey) {
           setApiTestResult({ ok: false, message: '請先貼上您的 Google Gemini API Key 再測試連線喔！' });
           return;
         }
+        setApiKeyDraft(testKey);
         setIsTestingApi(true);
         setApiTestResult(null);
         try {
-          await callGeminiAPI(
-            '請只回覆兩個字：正常',
-            false,
-            '',
-            null,
-            testKey,
-            modelDraft
-          );
+          // 步驟 1：先向 Google 驗證金鑰並取得這把金鑰真實可用的模型清單
+          const liveModels = await discoverAvailableModels(testKey);
+          const targetModel =
+            modelDraft !== 'auto'
+              ? modelDraft
+              : liveModels[0] || DEFAULT_FALLBACK_MODELS[0];
+
+          // 步驟 2：實際呼叫 generateContent 測試生成是否暢通
+          await callGeminiAPI('請只回覆兩個字：正常', false, '', null, testKey, targetModel);
+
           setApiTestResult({
             ok: true,
-            message: '連線測試成功！點擊下方「儲存並開始一鍵生成」即可順暢使用。'
+            message: `連線測試成功！（此金鑰共偵測到 ${liveModels.length} 個可用模型）點擊下方「儲存並開始一鍵生成」即可順暢使用。`
           });
         } catch (err) {
-          let reason = '連線失敗，請稍後再試。';
+          let reason = '連線失敗，請查看下方伺服器回傳的詳細訊息：';
           if (err?.code === 'INVALID_API_KEY') {
-            reason = 'API Key 無效或未啟用，請確認是否複製完整（勿含前後空白），或至 Google AI Studio 重新建立金鑰。';
+            reason = 'API Key 無效或已停用，請至 Google AI Studio 確認金鑰狀態，或重新建立一把新金鑰。';
+          } else if (err?.code === 'FORBIDDEN') {
+            reason = '此 Google 專案目前無權限呼叫免費模型（403），請確認專案區域或金鑰限制設定。';
           } else if (err?.code === 'RATE_LIMIT') {
-            reason = '目前免費額度暫時達每分鐘或每日上限（429），請等 1 分鐘後再試，或切換其他模型。';
+            reason = '目前免費額度暫時達每分鐘或每日上限（429），請等 1 分鐘後再試。';
           } else if (err?.code === 'NETWORK_ERROR') {
-            reason = '瀏覽器無法連上 Google API 伺服器，請確認網路連線或學校防火牆是否阻擋 generativelanguage.googleapis.com。';
-          } else if (err?.detail) {
-            reason = `伺服器回應：${err.detail}`;
+            reason = '瀏覽器無法連上 Google API 伺服器（可能是校內網路防火牆阻擋，或目前在受限預覽框內開啟）。';
           }
-          setApiTestResult({ ok: false, message: reason });
+          const logText = err?.attemptLogs?.length
+            ? err.attemptLogs.slice(-3).join('\n')
+            : err?.detail || err?.message || '無詳細訊息';
+          setApiTestResult({ ok: false, message: reason, detail: logText });
         } finally {
           setIsTestingApi(false);
         }
@@ -1067,23 +1193,33 @@ ${formatRules}
 
       const handleApiError = (err) => {
         if (err?.code === 'NO_API_KEY' || err?.message === 'NO_API_KEY') return;
+        const briefDetail = err?.attemptLogs?.length
+          ? err.attemptLogs[err.attemptLogs.length - 1]
+          : err?.detail || err?.message || '';
+
         if (err?.code === 'INVALID_API_KEY' || err?.message === 'INVALID_API_KEY') {
           setApiKeyDraft(apiKey);
           setModelDraft(selectedModel);
           setShowApiModal(true);
-          setAlertMsg('您的 API Key 無效或尚未啟用，請檢查是否多複製了空白，或點「測試連線」確認喔！');
+          setAlertMsg(`您的 API Key 無效或尚未啟用，請點「🔍 測試 API 連線狀態」確認喔！\n（${briefDetail}）`);
+          return;
+        }
+        if (err?.code === 'FORBIDDEN') {
+          setApiKeyDraft(apiKey);
+          setModelDraft(selectedModel);
+          setShowApiModal(true);
+          setAlertMsg(`此 API Key 專案回傳 403 權限受限（${briefDetail}）。請至 Google AI Studio 檢查金鑰設定，或先使用「免 Key 複製指令」喔！`);
           return;
         }
         if (err?.code === 'RATE_LIMIT') {
-          setAlertMsg('Google 免費 API 額度目前暫時達上限（429），請稍候約 30～60 秒再試，或先使用「免 Key 複製指令」功能喔！');
+          setAlertMsg(`Google 免費 API 額度目前暫時達上限（429），請稍候約 1 分鐘再試，或先使用「免 Key 複製指令」喔！\n（${briefDetail}）`);
           return;
         }
         if (err?.code === 'NETWORK_ERROR') {
-          setAlertMsg('無法連線至 Google 伺服器，請確認網路狀態，或檢查校內網路是否限制存取 Gemini API（可改用「免 Key 複製指令」）。');
+          setAlertMsg(`瀏覽器無法連線至 Google API 伺服器（可能是網路或防火牆限制）。建議改用「免 Key 複製指令」功能！\n（${briefDetail}）`);
           return;
         }
-        const detailText = err?.detail ? `\n（詳細訊息：${err.detail.slice(0, 120)}）` : '';
-        setAlertMsg(`連線發生狀況，請點擊右上角「設定 API Key → 測試連線」查看狀態，或暫時使用「免 Key 複製指令」喔！${detailText}`);
+        setAlertMsg(`生成時發生連線狀況（${APP_VERSION}），請點右上角「設定 API Key → 🔍 測試 API 連線狀態」查看完整診斷，或改用「免 Key 複製指令」喔！\n（${briefDetail}）`);
       };
 
       const handleSuggestActions = async () => {
@@ -2792,7 +2928,10 @@ ${chatExcerpt}
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <span className="w-11 h-11 rounded-full bg-amber-100 flex items-center justify-center text-xl">🔑</span>
-                    <h3 className="text-xl font-bold text-[#5A4640]">設定 Gemini API Key</h3>
+                    <div>
+                      <h3 className="text-xl font-bold text-[#5A4640]">設定 Gemini API Key</h3>
+                      <span className="text-xs font-bold text-rose-400">程式版本：{APP_VERSION}</span>
+                    </div>
                   </div>
                   <button type="button" onClick={() => setShowApiModal(false)} className="p-1.5 rounded-full hover:bg-pink-50 text-[#8A736A]">
                     <X className="w-5 h-5" />
@@ -2818,7 +2957,9 @@ ${chatExcerpt}
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-[#8A736A] mb-1 ml-1">AI 模型選擇</label>
+                    <label className="block text-sm font-bold text-[#8A736A] mb-1 ml-1">
+                      AI 模型選擇{discoveredModels.length > 0 ? `（已偵測 ${discoveredModels.length} 個可用模型）` : ''}
+                    </label>
                     <select
                       value={modelDraft}
                       onChange={(e) => {
@@ -2830,6 +2971,11 @@ ${chatExcerpt}
                       {MODEL_SELECT_OPTIONS.map((opt) => (
                         <option key={opt.id} value={opt.id}>{opt.label}</option>
                       ))}
+                      {discoveredModels
+                        .filter((id) => !MODEL_SELECT_OPTIONS.some((o) => o.id === id))
+                        .map((id) => (
+                          <option key={id} value={id}>{id}（金鑰動態偵測）</option>
+                        ))}
                     </select>
                   </div>
 
@@ -2843,7 +2989,7 @@ ${chatExcerpt}
                     {isTestingApi ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>正在測試與 Google 伺服器連線...</span>
+                        <span>正在查詢可用模型並測試連線...</span>
                       </>
                     ) : (
                       <span>🔍 測試 API 連線狀態</span>
@@ -2852,7 +2998,7 @@ ${chatExcerpt}
 
                   {apiTestResult && (
                     <div
-                      className={`p-3.5 rounded-2xl text-sm font-bold leading-relaxed border-2 ${
+                      className={`p-3.5 rounded-2xl text-sm font-bold leading-relaxed border-2 space-y-2 ${
                         apiTestResult.ok
                           ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                           : 'bg-rose-50 text-rose-700 border-rose-200'
@@ -2860,7 +3006,21 @@ ${chatExcerpt}
                     >
                       <p>{apiTestResult.ok ? '✅ ' : '⚠️ '}{apiTestResult.message}</p>
                       {apiTestResult.ok && activeModelName && (
-                        <p className="text-xs mt-1 text-emerald-700/80">目前連線模型：{activeModelName}</p>
+                        <p className="text-xs text-emerald-700/80">目前連線模型：{activeModelName}</p>
+                      )}
+                      {!apiTestResult.ok && apiTestResult.detail && (
+                        <div className="bg-white/80 rounded-xl p-2.5 text-xs font-mono text-rose-800 whitespace-pre-wrap break-all border border-rose-200/80">
+                          {apiTestResult.detail}
+                        </div>
+                      )}
+                      {!apiTestResult.ok && apiTestResult.detail && (
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(apiTestResult.detail, '已複製錯誤診斷訊息，可直接貼給助理排查')}
+                          className="text-xs font-bold px-3 py-1 rounded-full bg-white text-rose-600 border border-rose-200 hover:bg-rose-100/60"
+                        >
+                          📋 複製這段診斷訊息
+                        </button>
                       )}
                     </div>
                   )}
