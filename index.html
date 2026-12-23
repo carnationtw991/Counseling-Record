@@ -1,0 +1,2666 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>國中小輔導紀錄撰寫助手</title>
+  <!-- 載入繁體中文可愛粉圓體 (Huninn) 與霞鶩文楷繁體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Huninn&family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React 18 & Babel (單檔直接於瀏覽器執行，無須編譯環境) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Huninn', 'LXGW WenKai TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+      letter-spacing: 0.02em;
+      color: #5A4640;
+      background-color: #FFFBF4;
+    }
+    .font-cute {
+      font-family: 'Huninn', 'LXGW WenKai TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+      letter-spacing: 0.02em;
+    }
+    .kawaii-bg {
+      background-color: #FFFBF4;
+      background-image:
+        radial-gradient(#FBCFE8 1.4px, transparent 1.4px),
+        radial-gradient(#FDE68A 1.4px, transparent 1.4px);
+      background-size: 36px 36px;
+      background-position: 0 0, 18px 18px;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background-color: #F9A8D4;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background-color: #F472B6;
+    }
+    @keyframes bounceIn {
+      0% { opacity: 0; transform: translate(-50%, -12px) scale(0.95); }
+      100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .animate-bounce-in {
+      animation: bounceIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .animate-gentle-float {
+      animation: gentleFloat 3.4s ease-in-out infinite;
+    }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // =========================================================================
+    // 內建輕量 SVG 圖示元件（不依賴外部圖示腳本，確保 GitHub Pages 穩定零錯）
+    // =========================================================================
+    const SvgIcon = ({ className = 'w-5 h-5', children, fill = 'none' }) => (
+      <svg
+        viewBox="0 0 24 24"
+        fill={fill}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        aria-hidden="true"
+      >
+        {children}
+      </svg>
+    );
+
+    const Copy = ({ className }) => (
+      <SvgIcon className={className}>
+        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+      </SvgIcon>
+    );
+    const Check = ({ className }) => (
+      <SvgIcon className={className}><path d="M20 6 9 17l-5-5" /></SvgIcon>
+    );
+    const RefreshCw = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+        <path d="M21 3v5h-5" />
+        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+        <path d="M8 16H3v5" />
+      </SvgIcon>
+    );
+    const FileText = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+        <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+        <path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" />
+      </SvgIcon>
+    );
+    const ClipboardList = ({ className }) => (
+      <SvgIcon className={className}>
+        <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+        <path d="M12 11h4" /><path d="M12 16h4" /><path d="M8 11h.01" /><path d="M8 16h.01" />
+      </SvgIcon>
+    );
+    const Sparkles = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+        <path d="M20 3v4" /><path d="M22 5h-4" /><path d="M4 17v2" /><path d="M5 18H3" />
+      </SvgIcon>
+    );
+    const Loader2 = ({ className }) => (
+      <SvgIcon className={className}><path d="M21 12a9 9 0 1 1-6.219-8.56" /></SvgIcon>
+    );
+    const Lightbulb = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+        <path d="M9 18h6" /><path d="M10 22h4" />
+      </SvgIcon>
+    );
+    const ListChecks = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="m3 17 2 2 4-4" /><path d="m3 7 2 2 4-4" />
+        <path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" />
+      </SvgIcon>
+    );
+    const Heart = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+      </SvgIcon>
+    );
+    const Download = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <polyline points="7 10 12 15 17 10" />
+        <line x1="12" x2="12" y1="15" y2="3" />
+      </SvgIcon>
+    );
+    const Clock = ({ className }) => (
+      <SvgIcon className={className}>
+        <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
+      </SvgIcon>
+    );
+    const Mic = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" x2="12" y1="19" y2="22" />
+      </SvgIcon>
+    );
+    const MicOff = ({ className }) => (
+      <SvgIcon className={className}>
+        <line x1="2" x2="22" y1="2" y2="22" />
+        <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
+        <path d="M5 10v2a7 7 0 0 0 12 5" />
+        <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
+        <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
+        <line x1="12" x2="12" y1="19" y2="22" />
+      </SvgIcon>
+    );
+    const History = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" /><path d="M12 7v5l4 2" />
+      </SvgIcon>
+    );
+    const Trash2 = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+        <line x1="10" x2="10" y1="11" y2="17" /><line x1="14" x2="14" y1="11" y2="17" />
+      </SvgIcon>
+    );
+    const X = ({ className }) => (
+      <SvgIcon className={className}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></SvgIcon>
+    );
+    const Wand2 = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+        <path d="m14 7 3 3" /><path d="M5 6v4" /><path d="M19 14v4" /><path d="M10 2v2" /><path d="M7 8H3" /><path d="M21 16h-4" /><path d="M11 3H9" />
+      </SvgIcon>
+    );
+    const BookOpen = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+      </SvgIcon>
+    );
+    const Coffee = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M10 2v2" /><path d="M14 2v2" /><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
+        <path d="M6 2v2" />
+      </SvgIcon>
+    );
+    const Printer = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+        <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6" />
+        <rect x="6" y="14" width="12" height="8" rx="1" />
+      </SvgIcon>
+    );
+    const ShieldCheck = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+        <path d="m9 12 2 2 4-4" />
+      </SvgIcon>
+    );
+    const Plus = ({ className }) => (
+      <SvgIcon className={className}><path d="M5 12h14" /><path d="M12 5v14" /></SvgIcon>
+    );
+    const MessageCircle = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+      </SvgIcon>
+    );
+    const Upload = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <polyline points="17 8 12 3 7 8" /><line x1="12" x2="12" y1="3" y2="15" />
+      </SvgIcon>
+    );
+    const FileUp = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+        <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+        <path d="M12 12v6" /><path d="m15 15-3-3-3 3" />
+      </SvgIcon>
+    );
+    const Calendar = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M8 2v4" /><path d="M16 2v4" />
+        <rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
+      </SvgIcon>
+    );
+    const ArrowRight = ({ className }) => (
+      <SvgIcon className={className}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></SvgIcon>
+    );
+    const AlignLeft = ({ className }) => (
+      <SvgIcon className={className}>
+        <line x1="21" x2="3" y1="6" y2="6" /><line x1="15" x2="3" y1="12" y2="12" />
+        <line x1="17" x2="3" y1="18" y2="18" />
+      </SvgIcon>
+    );
+    const List = ({ className }) => (
+      <SvgIcon className={className}>
+        <line x1="8" x2="21" y1="6" y2="6" /><line x1="8" x2="21" y1="12" y2="12" />
+        <line x1="8" x2="21" y1="18" y2="18" /><line x1="3" x2="3.01" y1="6" y2="6" />
+        <line x1="3" x2="3.01" y1="12" y2="12" /><line x1="3" x2="3.01" y1="18" y2="18" />
+      </SvgIcon>
+    );
+    const KeyRound = ({ className }) => (
+      <SvgIcon className={className}>
+        <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+        <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+      </SvgIcon>
+    );
+
+    // =========================================================================
+    // 輔助函式：時間、節次、日期格式化與文字清理引擎
+    // =========================================================================
+    const getLocalDateTimeString = (date = new Date()) => {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+
+    const guessSchoolPeriod = (date = new Date()) => {
+      const minutes = date.getHours() * 60 + date.getMinutes();
+      if (minutes < 8 * 60 + 30) return '早自習';
+      if (minutes < 9 * 60 + 20) return '第一節';
+      if (minutes < 10 * 60 + 15) return '第二節';
+      if (minutes < 11 * 60 + 10) return '第三節';
+      if (minutes < 12 * 60 + 5) return '第四節';
+      if (minutes < 13 * 60 + 20) return '午休';
+      if (minutes < 14 * 60 + 15) return '第五節';
+      if (minutes < 15 * 60 + 10) return '第六節';
+      if (minutes < 16 * 60) return '第七節';
+      if (minutes < 16 * 60 + 30) return '放學時間';
+      if (minutes < 17 * 60 + 30) return '第八節';
+      return '課後班時間';
+    };
+
+    const formatDisplayDate = (dateTimeStr) => {
+      if (!dateTimeStr) return '';
+      try {
+        const [datePart, timePart] = dateTimeStr.split('T');
+        if (!datePart) return dateTimeStr;
+        const [y, m, d] = datePart.split('-');
+        return `${y} 年 ${parseInt(m, 10)} 月 ${parseInt(d, 10)} 日${timePart ? ` ${timePart}` : ''}`;
+      } catch {
+        return dateTimeStr;
+      }
+    };
+
+    const cleanRecordText = (text) => {
+      if (!text) return '';
+      let cleaned = text.toString();
+      cleaned = cleaned.split('\\n').join('\n');
+      cleaned = cleaned.replace(/\n\s*[-*•]\s*/g, '\n');
+      cleaned = cleaned.replace(/^\s*[-*•]\s*/g, '');
+      cleaned = cleaned.replace(/([^\n])\s*【/g, '$1\n\n【');
+      cleaned = cleaned.replace(/】\s*[-*•]?\s*/g, '】\n');
+      cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+      return cleaned.trim();
+    };
+
+    const cleanParagraphText = (text) => {
+      if (!text) return '';
+      let cleaned = text.toString();
+      cleaned = cleaned.split('\\n').join('\n');
+      cleaned = cleaned.replace(/【[^】]+】\s*/g, '');
+      cleaned = cleaned.replace(/^\s*[-*•]\s*/gm, '');
+      cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+      return cleaned.trim();
+    };
+
+    const cleanTextByStyle = (text, style) => (
+      style === 'paragraph' ? cleanParagraphText(text) : cleanRecordText(text)
+    );
+
+    const parseLineChatByDates = (rawText) => {
+      if (!rawText || !rawText.trim()) return { dates: [], sectionsByDate: {} };
+      const lines = rawText.replace(/\r\n/g, '\n').split('\n');
+      const dateHeaderRegex = /^\s*(\d{4}[\/.\-]\d{1,2}[\/.\-]\d{1,2})(?:\s*[（(][一二三四五六日天週周\w\s]+[)）]|\s*星期[一二三四五六日天]|\s+[A-Za-z]{3,9})?\s*$/;
+      const sectionsByDate = {};
+      const dates = [];
+      let currentDate = null;
+
+      for (const line of lines) {
+        const match = line.match(dateHeaderRegex);
+        if (match) {
+          const normalizedDate = match[1].replace(/[.\-]/g, '/');
+          currentDate = normalizedDate;
+          if (!sectionsByDate[currentDate]) {
+            sectionsByDate[currentDate] = [];
+            dates.push(currentDate);
+          }
+          sectionsByDate[currentDate].push(line);
+        } else if (currentDate) {
+          sectionsByDate[currentDate].push(line);
+        }
+      }
+
+      const joinedSections = {};
+      for (const d of dates) {
+        joinedSections[d] = sectionsByDate[d].join('\n').trim();
+      }
+      return { dates, sectionsByDate: joinedSections };
+    };
+
+    // =========================================================================
+    // 靜態選項、快選詞彙、情境範本與 LINE 測試範本
+    // =========================================================================
+    const PERIOD_OPTIONS = [
+      '早自習', '第一節', '第二節', '第三節', '第四節',
+      '午休', '第五節', '第六節', '第七節', '第八節',
+      '下課時間', '放學時間', '課後班時間'
+    ];
+    const METHOD_OPTIONS = ['校內會談', '電話訪談', '家庭訪問', '班級觀察', '聯絡簿／通訊軟體', '其他'];
+    const TARGET_OPTIONS = ['學生', '家長', '任課教師', '相關人員'];
+    const SOURCE_OPTIONS = [
+      { id: 'student', label: '學生自述' },
+      { id: 'teacher', label: '教師直接觀察' },
+      { id: 'parent', label: '家長說明' },
+      { id: 'other', label: '其他' }
+    ];
+
+    const QUICK_CHIPS = {
+      eventSummary: [
+        '上學遲到', '課堂精神不濟／趴睡', '與同學口角／肢體衝突', '情緒低落／落淚',
+        '作業缺交情形頻繁', '身體不適／有明顯外傷', '課堂專注力不足', '家長來電反映在校適應'
+      ],
+      actions: [
+        '個別會談並同理情緒', '釐清事件經過與雙方說法', '引導雙方溝通協調並達成共識',
+        '提醒作息調整與時間管理', '與個案共同約定可行改善目標', '電話聯繫家長說明在校情形',
+        '請保健室協助傷口處理', '知會輔導室與學務處評估協助'
+      ],
+      response: [
+        '個案情緒已逐漸平復', '個案能理解並願意嘗試改善', '雙方皆接受協調處理方式',
+        '家長表示了解並願意在家配合', '家長感謝導師的關心與即時聯繫'
+      ]
+    };
+
+    const SCENARIO_TEMPLATES = [
+      {
+        id: 'late',
+        label: '⏰ 連續遲到／作息',
+        data: {
+          period: '下課時間',
+          method: '校內會談',
+          target: '學生',
+          studentAlias: 'O生',
+          sources: ['teacher', 'student', 'parent'],
+          eventSummary: '近一週已連續三天遲到，約8:30才進教室，且上午課程常出現趴睡、精神不濟情形。',
+          actions: '利用下課時間個別會談關心作息，並致電母親了解在家情形。與學生共同討論睡前收起手機與10點半前就寢的約定。',
+          response: '學生表示近期因晚上玩線上遊戲較晚睡；母親表示已知悉，願意配合督促提早就寢並感謝導師提醒。',
+          needsFollowUp: 'yes',
+          followUpNote: '下週持續觀察每日到校時間與早自習精神狀態。'
+        }
+      },
+      {
+        id: 'conflict',
+        label: '🤝 同儕遊戲衝突',
+        data: {
+          period: '下課時間',
+          method: '校內會談',
+          target: '學生',
+          studentAlias: '陳生',
+          sources: ['teacher', 'student'],
+          eventSummary: '陳生於下課與同學遊戲時因肢體碰觸產生誤會，進而發生口語爭執。',
+          actions: '導師先安撫雙方情緒，分別聽取陳生與同學說法，引導換位思考與澄清誤會，並於放學前致電雙方家長說明經過與處理情形。',
+          response: '陳生表示自己不是故意的，並向對方表達歉意，雙方皆能接受協調結果；家長表示理解並肯定學校處理。',
+          needsFollowUp: 'yes',
+          followUpNote: '近兩週持續留意陳生與同儕互動及遊戲界線。'
+        }
+      },
+      {
+        id: 'emotion',
+        label: '💛 情緒低落關懷',
+        data: {
+          period: '午休',
+          method: '校內會談',
+          target: '學生',
+          studentAlias: 'O生',
+          sources: ['teacher', 'student'],
+          eventSummary: '上午測驗發還後，導師觀察個案趴桌落淚、神情沮喪，未如往常與同學互動。',
+          actions: '利用午休時間於安靜空間進行個別關懷，同理其對成績的失落感，肯定其平時上課的努力與訂正態度，並討論下次考前複習方法。',
+          response: '個案傾訴擔心回家被責備，經導師傾聽與鼓勵後情緒逐漸平復，表示願意先嘗試把錯題弄懂。',
+          needsFollowUp: 'yes',
+          followUpNote: '本週透過聯絡簿給予正向回饋，並持續觀察情緒變化。'
+        }
+      }
+    ];
+
+    const LINE_SAMPLE_TEMPLATES = [
+      {
+        id: 'line-late',
+        label: '🌙 晚睡遲到親師聯繫（2天多日範例）',
+        fileName: '[LINE] 與小宇媽媽的聊天.txt',
+        extraNote: '對話中的「小宇」為學生，小宇媽媽為案母',
+        content: `[LINE] 與小宇媽媽的聊天記錄
+儲存日期：2026/12/22 21:05
+
+2026/12/21（一）
+08:42\t小宇媽媽\t老師早安不好意思！！小宇今天賴床叫不起來，會遲到大概十分鐘，真的很抱歉[貼圖]
+08:45\t導師\t媽媽早安～沒關係路上小心安全第一！到校我再多留意他的精神狀況喔。
+16:30\t導師\t媽媽您好，今天有利用下課關心小宇，他這週已經連續兩天較晚到校，上午第二節國語課也出現趴睡情形。剛才有跟他聊了一下，小宇說最近晚上會偷偷玩手機遊戲到快十二點，不太知道怎麼跟網友說要先下線。
+16:48\t小宇媽媽\t天啊難怪叫不起來！我在客廳以為他已經睡了，結果躲在被窩偷玩[貼圖]
+16:50\t小宇媽媽\t謝謝老師這麼細心提醒，我今晚回去立刻跟爸爸討論，之後九點半手機統一放客廳充電，一定督促他十點半前睡覺！
+16:55\t導師\t太好了，小宇其實很懂事，今天聊完他也答應願意試試看寫完功課先玩半小時、十點半準時就寢。我們一起溫柔陪他調整作息，有進步我再隨時跟您分享！
+16:58\t小宇媽媽\t真的非常感謝老師的幫忙與包容[貼圖]
+
+2026/12/22（二）
+08:05\t導師\t媽媽早安～跟您報喜！小宇今天 7:50 就準時進教室，早自習精神很不錯，也有主動完成訂正喔！
+08:12\t小宇媽媽\t太棒了！！昨晚九點半他真的乖乖把手機交出來，十點多就睡著了，謝謝老師的鼓勵[貼圖]`
+      },
+      {
+        id: 'line-conflict',
+        label: '🩹 下課碰撞親師溝通範例',
+        fileName: '[LINE] 與晴晴爸爸的聊天.txt',
+        extraNote: '對話中的「晴晴」為學生，晴晴爸爸為案父',
+        content: `[LINE] 與晴晴爸爸的聊天記錄
+儲存日期：2026/12/23 18:10
+
+2026/12/23（三）
+17:35\t晴晴爸爸\t老師您好，剛剛接晴晴放學時發現她手肘有一小塊擦傷，她說今天體育課排隊時被同學推了一下跌倒，想跟老師確認一下當時的狀況。
+17:42\t導師\t爸爸您好，讓您擔心了！今天第四節體育課下課排隊回教室時，後方同學跑步煞車不及不慎碰撞到晴晴，造成右手肘輕微擦傷。當下已立即請保健室護理師協助消毒與包紮，我也陪同雙方了解經過。
+17:45\t導師\t該位同學非常自責，當場已向晴晴鄭重道歉，晴晴情緒很快平復並接受道歉，我有同步提醒全班走廊行走安全。另也已致電對方家長說明情形。
+17:52\t晴晴爸爸\t了解！剛剛看傷口處理得很乾淨，晴晴也說同學不是故意的，已經和好了。謝謝老師即時處理與詳細說明，辛苦老師了[貼圖]
+17:56\t導師\t不客氣喔～這兩天我會再留意晴晴的傷口復原與同儕互動狀況，回家若有不適再隨時跟我說！`
+      }
+    ];
+
+    const WARM_QUOTES = [
+      '老師辛苦了～喝口草莓牛奶，繁瑣文書交給小助手 🍓',
+      '每一筆溫柔客觀的紀錄，都是陪伴孩子長大的小星星 ⭐',
+      '多一點可愛與輕鬆，留給自己和孩子滿滿的微笑空間 🐻'
+    ];
+
+    const DRAFT_STORAGE_KEY = 'counseling_helper_draft_v2';
+    const HISTORY_STORAGE_KEY = 'counseling_helper_history_v2';
+    const API_KEY_STORAGE_KEY = 'counseling_helper_gemini_api_key';
+
+    // =========================================================================
+    // 主應用程式元件
+    // =========================================================================
+    const CounselingRecordHelper = () => {
+      const createInitialForm = () => {
+        const now = new Date();
+        return {
+          dateTime: getLocalDateTimeString(now),
+          period: guessSchoolPeriod(now),
+          method: '校內會談',
+          target: '學生',
+          targetOther: '',
+          studentAlias: '',
+          eventSummary: '',
+          sources: ['teacher'],
+          sourceOther: '',
+          actions: '',
+          response: '',
+          needsFollowUp: 'no',
+          followUpNote: ''
+        };
+      };
+
+      const [formData, setFormData] = useState(() => {
+        try {
+          const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
+          if (saved) return { ...createInitialForm(), ...JSON.parse(saved) };
+        } catch {}
+        return createInitialForm();
+      });
+
+      const [historyList, setHistoryList] = useState(() => {
+        try {
+          const saved = localStorage.getItem(HISTORY_STORAGE_KEY);
+          return saved ? JSON.parse(saved) : [];
+        } catch {
+          return [];
+        }
+      });
+
+      const [apiKey, setApiKey] = useState(() => {
+        try {
+          return localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+        } catch {
+          return '';
+        }
+      });
+      const [apiKeyDraft, setApiKeyDraft] = useState(apiKey);
+      const [showApiModal, setShowApiModal] = useState(false);
+
+      const [outputStyle, setOutputStyle] = useState('bullet');
+      const [generatedByStyle, setGeneratedByStyle] = useState({ bullet: null, paragraph: null });
+      const [activeTab, setActiveTab] = useState('standard');
+      const [isLoading, setIsLoading] = useState(false);
+      const [isConvertingStyle, setIsConvertingStyle] = useState(false);
+      const [isRefining, setIsRefining] = useState(false);
+      const [isSuggestingActions, setIsSuggestingActions] = useState(false);
+      const [isSuggestingFollowUp, setIsSuggestingFollowUp] = useState(false);
+      const [copied, setCopied] = useState(false);
+      const [toastMsg, setToastMsg] = useState('');
+      const [alertMsg, setAlertMsg] = useState('');
+      const [confirmState, setConfirmState] = useState(null);
+      const [showHistory, setShowHistory] = useState(false);
+      const [listeningField, setListeningField] = useState(null);
+      const [speechSupported, setSpeechSupported] = useState(false);
+      const [quoteIndex] = useState(() => Math.floor(Math.random() * WARM_QUOTES.length));
+
+      // LINE 文字紀錄上傳與自動轉換狀態
+      const [inputMode, setInputMode] = useState('manual');
+      const [lineRawText, setLineRawText] = useState('');
+      const [lineFileName, setLineFileName] = useState('');
+      const [lineDates, setLineDates] = useState([]);
+      const [lineSectionsByDate, setLineSectionsByDate] = useState({});
+      const [selectedLineDates, setSelectedLineDates] = useState([]);
+      const [lineExtraNote, setLineExtraNote] = useState('');
+      const [isDraggingFile, setIsDraggingFile] = useState(false);
+      const [isParsingLine, setIsParsingLine] = useState(false);
+
+      const recognitionRef = useRef(null);
+      const resultSectionRef = useRef(null);
+      const lineFileInputRef = useRef(null);
+      const generatedVersions = generatedByStyle[outputStyle];
+
+      useEffect(() => {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SR) setSpeechSupported(true);
+        return () => {
+          try { recognitionRef.current?.stop(); } catch {}
+        };
+      }, []);
+
+      useEffect(() => {
+        try { localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(formData)); } catch {}
+      }, [formData]);
+
+      useEffect(() => {
+        try { localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(historyList)); } catch {}
+      }, [historyList]);
+
+      const showToast = (msg) => {
+        setToastMsg(msg);
+        setTimeout(() => setToastMsg((prev) => (prev === msg ? '' : prev)), 2600);
+      };
+
+      const handleSaveApiKey = () => {
+        const trimmed = apiKeyDraft.trim();
+        setApiKey(trimmed);
+        try {
+          if (trimmed) {
+            localStorage.setItem(API_KEY_STORAGE_KEY, trimmed);
+          } else {
+            localStorage.removeItem(API_KEY_STORAGE_KEY);
+          }
+        } catch {}
+        setShowApiModal(false);
+        showToast(trimmed ? 'API Key 已安全儲存在您的瀏覽器中 🔑' : '已清除 API Key，可使用「免 Key 複製指令」模式');
+      };
+
+      const handleInputChange = (e) => {
+        const { name, value } = e.target;
+        setFormData((prev) => ({ ...prev, [name]: value }));
+      };
+
+      const handleSourceChange = (id) => {
+        setFormData((prev) => {
+          const exists = prev.sources.includes(id);
+          return {
+            ...prev,
+            sources: exists ? prev.sources.filter((s) => s !== id) : [...prev.sources, id]
+          };
+        });
+      };
+
+      const handleSetNow = () => {
+        const now = new Date();
+        setFormData((prev) => ({
+          ...prev,
+          dateTime: getLocalDateTimeString(now),
+          period: guessSchoolPeriod(now)
+        }));
+        showToast('已更新為現在時間與對應節次 ⏰');
+      };
+
+      const appendQuickChip = (fieldName, chipText) => {
+        setFormData((prev) => {
+          const current = (prev[fieldName] || '').trim();
+          if (current.includes(chipText)) return prev;
+          const separator = current ? (/[，。、；！!？?]$/.test(current) ? '' : '，') : '';
+          return { ...prev, [fieldName]: `${current}${separator}${chipText}` };
+        });
+      };
+
+      const applyTemplate = (template) => {
+        const now = new Date();
+        setFormData((prev) => ({
+          ...prev,
+          dateTime: prev.dateTime || getLocalDateTimeString(now),
+          ...template.data
+        }));
+        showToast(`已套用「${template.label}」範例，可直接修改內容 ✨`);
+      };
+
+      const toggleVoiceInput = (fieldName) => {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          setAlertMsg('您目前的瀏覽器不支援語音輸入功能，建議使用 Chrome 或 Safari 喔！');
+          return;
+        }
+        if (listeningField === fieldName) {
+          try { recognitionRef.current?.stop(); } catch {}
+          setListeningField(null);
+          return;
+        }
+        try { recognitionRef.current?.stop(); } catch {}
+        try {
+          const recognition = new SR();
+          recognition.lang = 'zh-TW';
+          recognition.continuous = false;
+          recognition.interimResults = false;
+          recognition.onstart = () => {
+            setListeningField(fieldName);
+            showToast('正在聆聽中，請直接口述內容... 🎙️');
+          };
+          recognition.onresult = (event) => {
+            const transcript = event.results?.[0]?.[0]?.transcript;
+            if (transcript) {
+              setFormData((prev) => {
+                const current = (prev[fieldName] || '').trim();
+                return { ...prev, [fieldName]: current ? `${current}，${transcript}` : transcript };
+              });
+              showToast('語音辨識完成！');
+            }
+          };
+          recognition.onerror = () => {
+            setListeningField(null);
+            showToast('語音輸入已停止，請確認麥克風權限。');
+          };
+          recognition.onend = () => setListeningField(null);
+          recognitionRef.current = recognition;
+          recognition.start();
+        } catch {
+          setListeningField(null);
+          setAlertMsg('無法啟動語音輸入，請檢查瀏覽器的麥克風權限設定。');
+        }
+      };
+
+      // =======================================================================
+      // Gemini API 呼叫（適用於 GitHub Pages：由使用者本機安全提供 API Key）
+      // =======================================================================
+      const callGeminiAPI = async (promptText, isJson = false, systemInstructionText = '', customSchema = null) => {
+        if (!apiKey.trim()) {
+          setApiKeyDraft('');
+          setShowApiModal(true);
+          throw new Error('NO_API_KEY');
+        }
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+        const payload = {
+          contents: [{ parts: [{ text: promptText }] }]
+        };
+        if (systemInstructionText) {
+          payload.systemInstruction = { parts: [{ text: systemInstructionText }] };
+        }
+        if (isJson) {
+          payload.generationConfig = {
+            responseMimeType: 'application/json',
+            responseSchema: customSchema || {
+              type: 'OBJECT',
+              properties: {
+                short: { type: 'STRING' },
+                standard: { type: 'STRING' },
+                detailed: { type: 'STRING' }
+              },
+              propertyOrdering: ['short', 'standard', 'detailed']
+            }
+          };
+        }
+
+        const delays = [1000, 2000, 4000];
+        for (let i = 0; i <= delays.length; i++) {
+          try {
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            if (!response.ok) {
+              if (response.status === 400 || response.status === 403) {
+                throw new Error('INVALID_API_KEY');
+              }
+              throw new Error(`HTTP_${response.status}`);
+            }
+            const data = await response.json();
+            const textResult = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!textResult) throw new Error('EMPTY_RESULT');
+            return isJson ? JSON.parse(textResult) : textResult;
+          } catch (err) {
+            if (err.message === 'INVALID_API_KEY' || i === delays.length) throw err;
+            await new Promise((r) => setTimeout(r, delays[i]));
+          }
+        }
+      };
+
+      const constructMainPrompt = (style = outputStyle) => {
+        const sourcesText =
+          formData.sources
+            .map((s) => {
+              if (s === 'student') return '學生自述';
+              if (s === 'teacher') return '教師直接觀察';
+              if (s === 'parent') return '家長說明';
+              if (s === 'other') return formData.sourceOther ? `其他（${formData.sourceOther}）` : '其他';
+              return '';
+            })
+            .filter(Boolean)
+            .join('、') || '教師直接觀察';
+
+        const formattedDate = formatDisplayDate(formData.dateTime);
+        const targetText =
+          formData.target === '相關人員' && formData.targetOther
+            ? `${formData.target}（${formData.targetOther}）`
+            : formData.target;
+
+        const aliasHint = formData.studentAlias.trim()
+          ? `教師指定學生稱呼為「${formData.studentAlias.trim()}」，請統一使用此稱呼。`
+          : '若原始資料中已使用特定稱謂（如「陳生」、「林生」等），請直接沿用該稱謂；若未指定，則統一以「O生」稱呼。';
+
+        const formatRules =
+          style === 'paragraph'
+            ? `1. 本次請採「完整流暢的段落敘述式」撰寫，絕對不要出現任何【標題】中括號、項目符號（-、*、•）或條列清單，也不要輸出字面上的「\\n」。
+2. 請將「會談時間與方式、會談對象、事件概述、資訊來源、處理與輔導策略、學生／家長回應、後續追蹤與建議」七大要素，自然融合成語意連貫的正式敘述段落（簡短版以 1 段呈現，標準版與詳細版可視脈絡分為 1 至 2 段）。`
+            : `1. 每個【標題】必須獨立成行，絕對不可接續在句號或其他文字後面。
+2. 每個標題下的內容請直接自然換行呈現，絕對不要使用「-」、「*」、「•」等項目符號，也不要輸出字面上的「\\n」。
+7. 每個版本皆須完整包含下列七個標題：
+【會談時間與方式】
+【會談對象】
+【事件概述】
+【資訊來源】
+【處理與輔導策略】
+【學生／家長回應】
+【後續追蹤與建議】`;
+
+        return `
+請依下列教師填寫的原始資料，整理、潤飾並分別撰寫出「簡短版」、「標準版」、「詳細版」三種不同豐富度的正式國小／國中輔導紀錄。
+
+【三個版本差異標準】：
+- short（簡短版）：精要扼要，約 120～200 字，適合字數限制嚴格的校務行政系統快速登錄。
+- standard（標準版）：完整清晰、兼顧重點與合規細節，約 250～380 字，最適合日常輔導建檔。
+- detailed（詳細版）：脈絡完整，涵蓋事件脈絡、輔導策略、學生反應與正向特質亮點提醒，約 400～550 字，適合高關懷或銜接交接檢核。
+
+【排版與撰寫規範（務必嚴格遵守）】：
+${formatRules}
+3. 全文使用第三人稱，避免使用「我」，教師改稱「導師」或「輔導教師」。
+4. 學生稱呼原則：${aliasHint}
+5. 用語客觀、中性、專業且正向，絕不出現情緒性、評價性或標籤化字眼（例如將「白目／屢勸不聽」轉化為「經多次提醒仍未改善」）。
+6. 明確標註資訊來源（如：經導師觀察、O生自述、家長表示等），絕不加入猜測、假設或未經證實的第三者傳聞。
+
+【教師填寫之原始資料】：
+1. 日期與時間：${formattedDate || '未填寫'}
+2. 節次：${formData.period || '未指定'}
+3. 會談方式：${formData.method}
+4. 會談對象：${targetText}
+5. 資訊來源：${sourcesText}
+6. 事件簡述：${formData.eventSummary || '（無）'}
+7. 教師／學校已做的處理：${formData.actions || '（無）'}
+8. 學生或家長回應：${formData.response || '（無）'}
+9. 後續追蹤需求：${
+          formData.needsFollowUp === 'yes'
+            ? `需要後續追蹤（追蹤重點：${formData.followUpNote || '持續觀察後續適應與改善情形'}）`
+            : '暫無須特別追蹤（視日常狀況留意）'
+        }
+        `.trim();
+      };
+
+      // 免 API Key 備用方案：一鍵複製完整專家指令（支援手動表單與 LINE 對話）
+      const handleCopyReadyPrompt = () => {
+        let promptText = '';
+        if (inputMode === 'line' && lineRawText.trim()) {
+          const chatExcerpt = getFilteredLineChatText();
+          const aliasRule = formData.studentAlias.trim()
+            ? `學生稱呼統一使用「${formData.studentAlias.trim()}」。`
+            : '請自動將學生真實姓名去識別化為「O生」。';
+          const styleDesc = outputStyle === 'paragraph'
+            ? '請採「完整流暢的段落敘述式」撰寫，不要使用【標題】中括號或項目符號。'
+            : '請依【會談時間與方式】【會談對象】【事件概述】【資訊來源】【處理與輔導策略】【學生／家長回應】【後續追蹤與建議】七大標題獨立換行呈現，不要使用「-」或「*」符號。';
+          promptText = `你是一位台灣國小／國中輔導紀錄撰寫專家。\n請閱讀以下 LINE 對話紀錄，去除寒暄與貼圖，將重點整理成「簡短版、標準版、詳細版」三種正式、客觀、合規的輔導紀錄。\n\n【撰寫規範】：\n1. 第三人稱、避免使用「我」，教師稱「導師」。\n2. ${aliasRule}\n3. 用語客觀、中性、正向，不加入臆測，清楚標註資訊來源。\n4. ${styleDesc}\n${lineExtraNote.trim() ? `\n【補充說明】：${lineExtraNote.trim()}\n` : ''}\n【LINE 對話紀錄】：\n${chatExcerpt}`;
+        } else {
+          if (!formData.eventSummary.trim() && !formData.actions.trim()) {
+            setAlertMsg('請至少填寫「發生了什麼事？」或「我的處理方式」（或先貼上 LINE 對話），再複製指令喔！');
+            return;
+          }
+          promptText = `你是一位台灣國小／國中輔導紀錄撰寫專家。\n\n${constructMainPrompt(outputStyle)}`;
+        }
+        copyToClipboard(promptText, '已複製完整 AI 指令！直接貼給 Gemini 或 ChatGPT 即可生成 📋');
+      };
+
+      const handleApiError = (err) => {
+        if (err?.message === 'NO_API_KEY') return;
+        if (err?.message === 'INVALID_API_KEY') {
+          setShowApiModal(true);
+          setAlertMsg('您的 API Key 似乎無效或尚未啟用，請檢查後重新儲存喔！');
+          return;
+        }
+        setAlertMsg('目前連線稍微忙碌，請稍候再試一次，或改用「免 Key 複製指令」功能喔！');
+      };
+
+      const handleSuggestActions = async () => {
+        if (!formData.eventSummary.trim()) {
+          setAlertMsg('請先在「③ 發生了什麼事？」簡單寫下經過，小助手才能為您思考合適的處理策略喔！');
+          return;
+        }
+        setIsSuggestingActions(true);
+        const prompt = `針對國小／國中學生發生的以下事件：「${formData.eventSummary}」\n請以溫和專業的學校輔導督導角度，提供 3 點具體、合宜且可立即執行的教師處理與親師溝通建議。\n請直接輸出 3 行簡潔建議，不要加開場白、結語或特殊符號。`;
+        try {
+          const result = await callGeminiAPI(prompt, false, '你是一位溫暖且具備實務經驗的台灣國中小資深輔導教師督導。');
+          const cleaned = result.replace(/^[-*•\d.\s]+/gm, '').trim();
+          setFormData((prev) => ({
+            ...prev,
+            actions: prev.actions.trim() ? `${prev.actions.trim()}\n${cleaned}` : cleaned
+          }));
+          showToast('已為您加入 AI 處理策略建議 💡');
+        } catch (err) {
+          handleApiError(err);
+        } finally {
+          setIsSuggestingActions(false);
+        }
+      };
+
+      const handleSuggestFollowUp = async () => {
+        if (!formData.eventSummary.trim() && !formData.actions.trim()) {
+          setAlertMsg('請先填寫「事件簡述」或「處理方式」，小助手才能為您建議追蹤重點喔！');
+          return;
+        }
+        setIsSuggestingFollowUp(true);
+        const prompt = `事件：「${formData.eventSummary}」\n教師處理：「${formData.actions}」\n請建議一句具體、可觀察且正向的「後續追蹤重點」（約 20～40 字），直接輸出句子即可，不要任何前綴。`;
+        try {
+          const result = await callGeminiAPI(prompt, false, '你是一位台灣國中小輔導紀錄撰寫專家。');
+          const cleaned = result.replace(/^[-*•\s]+/, '').trim();
+          setFormData((prev) => ({ ...prev, needsFollowUp: 'yes', followUpNote: cleaned }));
+          showToast('已為您填寫建議追蹤重點 ✨');
+        } catch (err) {
+          handleApiError(err);
+        } finally {
+          setIsSuggestingFollowUp(false);
+        }
+      };
+
+      const handleGenerate = async () => {
+        if (!formData.eventSummary.trim() && !formData.actions.trim()) {
+          setAlertMsg('請至少填寫「③ 發生了什麼事？」或「④ 我的處理方式」，再讓小助手為您撰寫紀錄喔！');
+          return;
+        }
+        setIsLoading(true);
+        try {
+          const targetStyle = outputStyle;
+          const prompt = constructMainPrompt(targetStyle);
+          const result = await callGeminiAPI(
+            prompt,
+            true,
+            '你是一位台灣國小／國中輔導紀錄撰寫專家，精通教育現場法規、行政檢核要求與客觀正向文字撰寫。'
+          );
+
+          if (result && result.short && result.standard && result.detailed) {
+            const cleanedVersions = {
+              short: cleanTextByStyle(result.short, targetStyle),
+              standard: cleanTextByStyle(result.standard, targetStyle),
+              detailed: cleanTextByStyle(result.detailed, targetStyle)
+            };
+            setGeneratedByStyle({
+              bullet: targetStyle === 'bullet' ? cleanedVersions : null,
+              paragraph: targetStyle === 'paragraph' ? cleanedVersions : null
+            });
+            setActiveTab('standard');
+
+            const newEntry = {
+              id: Date.now(),
+              createdAt: formatDisplayDate(formData.dateTime) || formatDisplayDate(getLocalDateTimeString()),
+              period: formData.period,
+              method: formData.method,
+              outputStyle: targetStyle,
+              summaryTitle: (formData.eventSummary || formData.actions).slice(0, 26) + ((formData.eventSummary || formData.actions).length > 26 ? '…' : ''),
+              formSnapshot: { ...formData },
+              versions: cleanedVersions,
+              versionsByStyle: {
+                bullet: targetStyle === 'bullet' ? cleanedVersions : null,
+                paragraph: targetStyle === 'paragraph' ? cleanedVersions : null
+              }
+            };
+            setHistoryList((prev) => [newEntry, ...prev].slice(0, 15));
+            showToast(targetStyle === 'paragraph' ? '三種版本的「段落式」輔導紀錄已完成囉 ✨' : '三種版本的「標題條列式」輔導紀錄已完成囉 ✨');
+
+            if (window.innerWidth < 1024 && resultSectionRef.current) {
+              setTimeout(() => resultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+            }
+          } else {
+            setAlertMsg('生成的格式有些微異常，請再點擊一次「開始生成紀錄」試試看。');
+          }
+        } catch (err) {
+          handleApiError(err);
+        } finally {
+          setIsLoading(false);
+        }
+      };
+
+      // =======================================================================
+      // LINE 紀錄讀取、日期篩選、測試範本與轉換
+      // =======================================================================
+      const processLineRawContent = (text, fileName = '') => {
+        setLineRawText(text);
+        if (fileName) setLineFileName(fileName);
+        const { dates, sectionsByDate } = parseLineChatByDates(text);
+        setLineDates(dates);
+        setLineSectionsByDate(sectionsByDate);
+
+        if (dates.length > 0) {
+          const defaultSelected = dates.slice(-3);
+          setSelectedLineDates(defaultSelected);
+          if (fileName) showToast(`已讀取「${fileName}」，偵測到 ${dates.length} 個日期，預設選取最近 ${defaultSelected.length} 天 💬`);
+        } else {
+          setSelectedLineDates([]);
+          if (fileName) showToast(`已成功讀取「${fileName}」💬`);
+        }
+      };
+
+      const handleLineFileUpload = (file) => {
+        if (!file) return;
+        const isTxt = file.name.toLowerCase().endsWith('.txt') || file.type === 'text/plain';
+        if (!isTxt) {
+          setAlertMsg('請上傳 LINE 匯出的 .txt 純文字紀錄檔喔！（在 LINE 聊天室設定中選擇「傳送聊天紀錄」即可匯出 .txt 檔）');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const content = event.target?.result;
+          if (typeof content === 'string' && content.trim()) {
+            processLineRawContent(content, file.name);
+          } else {
+            setAlertMsg('讀取到的檔案內容是空的，請確認是否選擇了正確的 LINE 紀錄檔。');
+          }
+        };
+        reader.onerror = () => setAlertMsg('讀取檔案時發生錯誤，請重新選擇或改用複製貼上方式。');
+        reader.readAsText(file, 'UTF-8');
+      };
+
+      const handleLineFileInputChange = (e) => {
+        const file = e.target.files?.[0];
+        if (file) handleLineFileUpload(file);
+        e.target.value = '';
+      };
+
+      const handleLineDrop = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDraggingFile(false);
+        const file = e.dataTransfer?.files?.[0];
+        if (file) handleLineFileUpload(file);
+      };
+
+      const toggleLineDate = (dateStr) => {
+        setSelectedLineDates((prev) =>
+          prev.includes(dateStr) ? prev.filter((d) => d !== dateStr) : [...prev, dateStr]
+        );
+      };
+
+      const getFilteredLineChatText = () => {
+        let targetText = '';
+        if (lineDates.length > 0 && selectedLineDates.length > 0) {
+          const orderedSelected = lineDates.filter((d) => selectedLineDates.includes(d));
+          targetText = orderedSelected.map((d) => lineSectionsByDate[d]).join('\n\n');
+        } else {
+          targetText = lineRawText;
+        }
+        const MAX_CHARS = 12000;
+        return targetText.length > MAX_CHARS ? targetText.slice(-MAX_CHARS) : targetText.trim();
+      };
+
+      const handleClearLineData = () => {
+        setLineRawText('');
+        setLineFileName('');
+        setLineDates([]);
+        setLineSectionsByDate({});
+        setSelectedLineDates([]);
+        setLineExtraNote('');
+        showToast('已清除匯入的 LINE 對話紀錄');
+      };
+
+      const applyLineTemplate = (sample) => {
+        processLineRawContent(sample.content, sample.fileName);
+        setLineExtraNote(sample.extraNote || '');
+        showToast(`已載入「${sample.label}」，可直接點選下方轉換按鈕測試 💬`);
+      };
+
+      const downloadLineSampleTxt = (sample = LINE_SAMPLE_TEMPLATES[0]) => {
+        const blob = new Blob([sample.content], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = sample.fileName || 'LINE_測試範例紀錄.txt';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast('已下載 LINE 範例 .txt 檔，可直接拖曳上傳試玩喔 📥');
+      };
+
+      const handleConvertLineToRecord = async (alsoGenerateRecords = true) => {
+        if (!lineRawText.trim()) {
+          setAlertMsg('請先上傳 LINE 的 .txt 紀錄檔，或在下方貼上對話內容喔！');
+          return;
+        }
+        if (lineDates.length > 0 && selectedLineDates.length === 0) {
+          setAlertMsg('請至少勾選一個對話日期，才能為您整理該日輔導紀錄喔！');
+          return;
+        }
+        const chatExcerpt = getFilteredLineChatText();
+        if (!chatExcerpt) {
+          setAlertMsg('選取的對話內容為空，請確認後再試一次。');
+          return;
+        }
+
+        setIsParsingLine(true);
+        if (alsoGenerateRecords) setIsLoading(true);
+
+        const aliasRule = formData.studentAlias.trim()
+          ? `教師指定學生稱呼為「${formData.studentAlias.trim()}」，請統一使用此稱呼取代對話中的學生真實姓名或暱稱。`
+          : '請務必去識別化：自動將對話中出現的學生真實姓名或綽號改為「O生」（若對話中已使用特定去識別稱謂如「陳生」則可沿用），家長稱呼改為「家長／案母／案父」，教師改稱「導師」。';
+
+        const baseProperties = {
+          dateTime: { type: 'STRING', description: 'YYYY-MM-DDTHH:mm 格式，若無法辨識則留空字串' },
+          period: { type: 'STRING', description: '最符合對話時間的校園節次' },
+          target: { type: 'STRING', description: '學生、家長、任課教師、相關人員 擇一' },
+          targetOther: { type: 'STRING', description: '若 target 為相關人員時填寫身分，否則空字串' },
+          sources: { type: 'ARRAY', items: { type: 'STRING' }, description: '僅能包含 student, teacher, parent, other' },
+          eventSummary: { type: 'STRING', description: '客觀具體的事件概述摘要' },
+          actions: { type: 'STRING', description: '導師或學校於對話中已進行的說明、關懷或處置' },
+          response: { type: 'STRING', description: '家長或學生於對話中的主要回饋與態度' },
+          needsFollowUp: { type: 'STRING', description: 'yes 或 no' },
+          followUpNote: { type: 'STRING', description: '若需後續追蹤，填寫具體追蹤重點，否則空字串' }
+        };
+
+        const targetStyle = outputStyle;
+        const isParagraph = targetStyle === 'paragraph';
+        const schemaProperties = alsoGenerateRecords
+          ? {
+              ...baseProperties,
+              short: { type: 'STRING' },
+              standard: { type: 'STRING' },
+              detailed: { type: 'STRING' }
+            }
+          : baseProperties;
+
+        const schema = {
+          type: 'OBJECT',
+          properties: schemaProperties,
+          propertyOrdering: Object.keys(schemaProperties)
+        };
+
+        const lineFormatRule = isParagraph
+          ? `6. 三個版本（short、standard、detailed）採「完整流暢的段落敘述式」撰寫，絕對不要出現任何【標題】中括號、項目符號（-、*、•）或條列清單，也不要輸出字面上的「\\n」，將七大要素自然融合成 1 至 2 段通順正式紀錄。`
+          : `6. 三個版本（short、standard、detailed）每個【標題】必須獨立成行，標題下直接自然換行，不要使用「-」、「*」、「•」符號，也不要輸出字面上的「\\n」，皆須完整包含：【會談時間與方式】【會談對象】【事件概述】【資訊來源】【處理與輔導策略】【學生／家長回應】【後續追蹤與建議】。`;
+
+        const prompt = `
+你是一位台灣國小／國中輔導紀錄撰寫專家。
+請仔細閱讀以下老師提供的「LINE 對話紀錄」，過濾無關寒暄與貼圖，萃取出具輔導與親師溝通價值的關鍵事實，轉換為結構化表單欄位${alsoGenerateRecords ? '與「簡短版」、「標準版」、「詳細版」三種正式輔導紀錄' : ''}。
+
+【去識別化與合規撰寫原則】：
+1. ${aliasRule}
+2. 使用第三人稱，避免出現「我」，教師改稱「導師」或「輔導教師」。
+3. 語氣客觀、中性、正向，不加入臆測或情緒評價。
+4. 清楚標註資訊來源，會談方式認定為「聯絡簿／通訊軟體（LINE 聯繫）」。
+${alsoGenerateRecords ? lineFormatRule : ''}
+
+${lineExtraNote.trim() ? `【老師補充背景說明】：\n${lineExtraNote.trim()}\n` : ''}
+【LINE 對話紀錄原文】：
+${chatExcerpt}
+        `.trim();
+
+        try {
+          const result = await callGeminiAPI(
+            prompt,
+            true,
+            '你是一位台灣國小／國中輔導紀錄撰寫與親師溝通整理專家。',
+            schema
+          );
+          if (!result) throw new Error('EMPTY_LINE_RESULT');
+
+          const validSources = Array.isArray(result.sources)
+            ? result.sources.filter((s) => ['student', 'teacher', 'parent', 'other'].includes(s))
+            : [];
+          const validPeriod = PERIOD_OPTIONS.includes(result.period) ? result.period : '放學時間';
+          const validTarget = TARGET_OPTIONS.includes(result.target) ? result.target : '家長';
+          const validDateTime =
+            typeof result.dateTime === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(result.dateTime)
+              ? result.dateTime
+              : formData.dateTime || getLocalDateTimeString();
+
+          const updatedForm = {
+            ...formData,
+            dateTime: validDateTime,
+            period: validPeriod,
+            method: '聯絡簿／通訊軟體',
+            target: validTarget,
+            targetOther: validTarget === '相關人員' ? result.targetOther || '' : '',
+            sources: validSources.length > 0 ? validSources : ['parent', 'teacher'],
+            eventSummary: result.eventSummary || '',
+            actions: result.actions || '',
+            response: result.response || '',
+            needsFollowUp: result.needsFollowUp === 'yes' ? 'yes' : 'no',
+            followUpNote: result.needsFollowUp === 'yes' ? result.followUpNote || '' : ''
+          };
+          setFormData(updatedForm);
+
+          if (alsoGenerateRecords && result.short && result.standard && result.detailed) {
+            const cleanedVersions = {
+              short: cleanTextByStyle(result.short, targetStyle),
+              standard: cleanTextByStyle(result.standard, targetStyle),
+              detailed: cleanTextByStyle(result.detailed, targetStyle)
+            };
+            setGeneratedByStyle({
+              bullet: targetStyle === 'bullet' ? cleanedVersions : null,
+              paragraph: targetStyle === 'paragraph' ? cleanedVersions : null
+            });
+            setActiveTab('standard');
+
+            const newEntry = {
+              id: Date.now(),
+              createdAt: formatDisplayDate(updatedForm.dateTime) || formatDisplayDate(getLocalDateTimeString()),
+              period: updatedForm.period,
+              method: 'LINE 紀錄轉換',
+              outputStyle: targetStyle,
+              summaryTitle: (updatedForm.eventSummary || updatedForm.actions || 'LINE 親師對話紀錄').slice(0, 26) + ((updatedForm.eventSummary || '').length > 26 ? '…' : ''),
+              formSnapshot: updatedForm,
+              versions: cleanedVersions,
+              versionsByStyle: {
+                bullet: targetStyle === 'bullet' ? cleanedVersions : null,
+                paragraph: targetStyle === 'paragraph' ? cleanedVersions : null
+              }
+            };
+            setHistoryList((prev) => [newEntry, ...prev].slice(0, 15));
+            showToast(isParagraph ? '已從 LINE 對話自動完成「段落式」輔導紀錄 ✨' : '已從 LINE 對話自動完成「標題條列式」輔導紀錄 ✨');
+            if (window.innerWidth < 1024 && resultSectionRef.current) {
+              setTimeout(() => resultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+            }
+          } else {
+            setInputMode('manual');
+            showToast('已解析 LINE 對話並填入表單，請檢視微調 📋');
+          }
+        } catch (err) {
+          handleApiError(err);
+        } finally {
+          setIsParsingLine(false);
+          setIsLoading(false);
+        }
+      };
+
+      const handleSwitchOutputStyle = async (targetStyle) => {
+        if (targetStyle === outputStyle || isConvertingStyle || isLoading || isRefining) return;
+        if (!generatedByStyle.bullet && !generatedByStyle.paragraph) {
+          setOutputStyle(targetStyle);
+          showToast(targetStyle === 'paragraph' ? '已選擇「完整段落式」排版 📝' : '已選擇「標題條列式」排版 📋');
+          return;
+        }
+        if (generatedByStyle[targetStyle]) {
+          setOutputStyle(targetStyle);
+          showToast(targetStyle === 'paragraph' ? '已切換為「完整段落式」📝' : '已切換為「標題條列式」📋');
+          return;
+        }
+
+        const sourceVersions = generatedByStyle[outputStyle];
+        if (!sourceVersions) {
+          setOutputStyle(targetStyle);
+          return;
+        }
+
+        setIsConvertingStyle(true);
+        const convertInstruction =
+          targetStyle === 'paragraph'
+            ? `請將下列三份不同篇幅（short、standard、detailed）的【標題條列式】輔導紀錄改寫為「完整流暢的段落敘述式」。保留所有事實、資訊來源與稱呼，絕對不要出現任何【標題】或項目符號，也不要輸出字面上的「\\n」。`
+            : `請將下列三份不同篇幅（short、standard、detailed）的【段落式】輔導紀錄整理為「七大標題條列式」（【會談時間與方式】【會談對象】【事件概述】【資訊來源】【處理與輔導策略】【學生／家長回應】【後續追蹤與建議】）。每個【標題】獨立成行，不要使用項目符號，也不要輸出字面上的「\\n」。`;
+
+        const prompt = `${convertInstruction}\n\n【原始簡短版 (short)】：\n${sourceVersions.short}\n\n【原始標準版 (standard)】：\n${sourceVersions.standard}\n\n【原始詳細版 (detailed)】：\n${sourceVersions.detailed}`;
+
+        try {
+          const result = await callGeminiAPI(prompt, true, '你是一位台灣國小／國中輔導紀錄排版與文字轉換專家。');
+          if (result && result.short && result.standard && result.detailed) {
+            const convertedVersions = {
+              short: cleanTextByStyle(result.short, targetStyle),
+              standard: cleanTextByStyle(result.standard, targetStyle),
+              detailed: cleanTextByStyle(result.detailed, targetStyle)
+            };
+            setGeneratedByStyle((prev) => ({ ...prev, [targetStyle]: convertedVersions }));
+            setOutputStyle(targetStyle);
+            showToast(targetStyle === 'paragraph' ? '已自動轉換為「完整段落式」📝' : '已自動轉換為「標題條列式」📋');
+          } else {
+            setAlertMsg('排版轉換時發生格式異常，請再點擊一次試試看。');
+          }
+        } catch (err) {
+          handleApiError(err);
+        } finally {
+          setIsConvertingStyle(false);
+        }
+      };
+
+      const handleRefineCurrent = async (mode) => {
+        if (!generatedVersions || !generatedVersions[activeTab]) return;
+        const isParagraph = outputStyle === 'paragraph';
+        const structureRule = isParagraph
+          ? '維持「完整流暢的段落敘述式」，絕對不要加入任何【標題】或條列符號'
+          : '維持原有七個【標題】結構';
+
+        const modeMap = {
+          concise: `請將以下輔導紀錄再精簡約 30%，保留關鍵事實、資訊來源與處理程序，${structureRule}。`,
+          objective: `請重新檢視以下輔導紀錄，移除任何可能帶有主觀評價或情緒色彩的詞彙，改為最客觀、中性、符合行政與法定查閱規範的專業陳述，${structureRule}。`,
+          positive: `請在不增加虛構事實的前提下，於輔導策略與後續建議中適度融入正向支持與看見學生特質亮點的專業口吻，${structureRule}。`
+        };
+
+        setIsRefining(true);
+        const layoutHint = isParagraph
+          ? '採完整連貫段落書寫，不可使用【】標題或「-」、「*」符號，直接輸出修改後的完整紀錄，不要加任何說明文字。'
+          : '每個【標題】必須獨立成行，標題下直接換行撰寫，不可使用「-」或「*」符號，直接輸出修改後的完整紀錄，不要加任何說明文字。';
+
+        const prompt = `${modeMap[mode]}\n\n【排版規則】：\n${layoutHint}\n\n【待微調內容】：\n${generatedVersions[activeTab]}`;
+
+        try {
+          const result = await callGeminiAPI(prompt, false, '你是一位台灣國中小輔導紀錄專業審稿專家。');
+          const cleaned = cleanTextByStyle(result, outputStyle);
+          const otherStyle = outputStyle === 'bullet' ? 'paragraph' : 'bullet';
+          setGeneratedByStyle((prev) => ({
+            ...prev,
+            [outputStyle]: { ...prev[outputStyle], [activeTab]: cleaned },
+            [otherStyle]: null
+          }));
+          showToast('已完成語氣微調 ✨');
+        } catch (err) {
+          handleApiError(err);
+        } finally {
+          setIsRefining(false);
+        }
+      };
+
+      const copyToClipboard = (textToCopy = null, label = '已複製到剪貼簿，可直接貼上使用 💛') => {
+        const text = textToCopy ?? generatedVersions?.[activeTab];
+        if (!text) return;
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        textArea.style.position = 'fixed';
+        textArea.style.left = '-9999px';
+        textArea.style.top = '0';
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        try {
+          if (document.execCommand('copy')) {
+            setCopied(true);
+            showToast(label);
+            setTimeout(() => setCopied(false), 2000);
+          }
+        } catch {
+          setAlertMsg('無法自動複製，請直接在文字框中全選複製喔！');
+        } finally {
+          document.body.removeChild(textArea);
+        }
+      };
+
+      const downloadAsTxt = () => {
+        if (!generatedVersions || !generatedVersions[activeTab]) return;
+        const versionNames = { short: '簡短版', standard: '標準版', detailed: '詳細版' };
+        const styleName = outputStyle === 'paragraph' ? '段落式' : '條列式';
+        const blob = new Blob([generatedVersions[activeTab]], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        const dateStr = formData.dateTime ? formData.dateTime.split('T')[0] : '未命名';
+        link.download = `輔導紀錄_${dateStr}_${versionNames[activeTab]}_${styleName}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast('文字檔已開始下載 📥');
+      };
+
+      const handlePrint = () => {
+        if (!generatedVersions || !generatedVersions[activeTab]) return;
+        const content = generatedVersions[activeTab];
+        const printWindow = window.open('', '_blank', 'width=800,height=900');
+        if (!printWindow) {
+          setAlertMsg('瀏覽器阻擋了列印視窗，建議改用「下載 TXT」或「複製」功能喔！');
+          return;
+        }
+        const safeHtml = content
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/(【[^】]+】)/g, '<h3 style="color:#9a3412;margin:18px 0 6px;font-size:16px;">$1</h3>')
+          .replace(/\n/g, '<br/>');
+
+        printWindow.document.write(`
+          <!DOCTYPE html>
+          <html lang="zh-TW">
+            <head>
+              <meta charset="UTF-8" />
+              <title>學生輔導紀錄</title>
+              <style>
+                body { font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; padding: 40px; color: #292524; line-height: 1.9; max-width: 720px; margin: 0 auto; }
+                .header { border-bottom: 2px solid #fed7aa; padding-bottom: 12px; margin-bottom: 24px; }
+                .title { font-size: 22px; font-weight: bold; color: #7c2d12; margin: 0; }
+                .meta { font-size: 13px; color: #78716c; margin-top: 6px; }
+                .content { font-size: 15px; }
+                .footer { margin-top: 48px; padding-top: 12px; border-top: 1px dashed #d6d3d1; font-size: 12px; color: #a8a29e; display: flex; justify-content: space-between; }
+              </style>
+            </head>
+            <body>
+              <div class="header">
+                <h1 class="title">學生輔導與親師晤談紀錄</h1>
+                <div class="meta">建檔日期：${formatDisplayDate(formData.dateTime) || '未填寫'}</div>
+              </div>
+              <div class="content">${safeHtml}</div>
+              <div class="footer">
+                <span>導師／輔導人員簽章：____________________</span>
+                <span>處室核閱：____________________</span>
+              </div>
+              <script>window.onload = function() { window.print(); };<\/script>
+            </body>
+          </html>
+        `);
+        printWindow.document.close();
+      };
+
+      const requestResetForm = () => {
+        setConfirmState({
+          title: '確定要清空重寫嗎？',
+          message: '目前表單中的資料與右側生成結果將會清除，讓您輕鬆開始新的一筆紀錄。',
+          confirmText: '確定清空',
+          onConfirm: () => {
+            setFormData(createInitialForm());
+            setGeneratedByStyle({ bullet: null, paragraph: null });
+            setLineRawText('');
+            setLineFileName('');
+            setLineDates([]);
+            setLineSectionsByDate({});
+            setSelectedLineDates([]);
+            setLineExtraNote('');
+            setConfirmState(null);
+            showToast('已清空表單，可以開始新紀錄囉 🌿');
+          }
+        });
+      };
+
+      const loadHistoryItem = (item) => {
+        if (item.formSnapshot) setFormData(item.formSnapshot);
+        const savedStyle = item.outputStyle || 'bullet';
+        if (item.versionsByStyle) {
+          setGeneratedByStyle({
+            bullet: item.versionsByStyle.bullet || null,
+            paragraph: item.versionsByStyle.paragraph || null
+          });
+        } else if (item.versions) {
+          setGeneratedByStyle({
+            bullet: savedStyle === 'bullet' ? item.versions : null,
+            paragraph: savedStyle === 'paragraph' ? item.versions : null
+          });
+        }
+        setOutputStyle(savedStyle);
+        setActiveTab('standard');
+        setShowHistory(false);
+        showToast('已載入先前紀錄 📂');
+      };
+
+      const deleteHistoryItem = (id, e) => {
+        e.stopPropagation();
+        setHistoryList((prev) => prev.filter((item) => item.id !== id));
+        showToast('已移除該筆歷史紀錄');
+      };
+
+      const filledCount = [
+        formData.dateTime,
+        formData.sources.length > 0,
+        formData.eventSummary.trim(),
+        formData.actions.trim(),
+        formData.response.trim() || formData.needsFollowUp === 'yes'
+      ].filter(Boolean).length;
+
+      const currentCharCount = generatedVersions?.[activeTab]?.length || 0;
+
+      return (
+        <div className="min-h-screen relative overflow-x-hidden kawaii-bg text-[#5A4640] font-cute text-base selection:bg-pink-200/80">
+          {/* 粉嫩雲朵背景光暈 */}
+          <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+            <div className="absolute -top-20 -left-20 w-80 h-80 rounded-full bg-pink-200/40 blur-3xl" />
+            <div className="absolute top-1/4 -right-24 w-96 h-96 rounded-full bg-amber-200/40 blur-3xl" />
+            <div className="absolute bottom-0 left-1/4 w-96 h-96 rounded-full bg-emerald-100/50 blur-3xl" />
+            <div className="absolute bottom-20 right-1/4 w-64 h-64 rounded-full bg-rose-100/50 blur-3xl" />
+          </div>
+
+          {/* 浮動提示 Toast */}
+          {toastMsg && (
+            <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 animate-bounce-in max-w-[92vw]">
+              <div className="bg-[#5A4640]/95 backdrop-blur-md text-amber-50 px-6 py-3.5 rounded-full shadow-xl text-sm sm:text-base font-bold flex items-center gap-2 border-2 border-pink-200/60">
+                <Sparkles className="w-4 h-4 text-amber-300 flex-shrink-0" />
+                <span className="truncate">{toastMsg}</span>
+              </div>
+            </div>
+          )}
+
+          <div className="relative z-10 max-w-[1240px] mx-auto px-4 py-6 sm:px-6 md:px-8 md:py-10">
+            {/* ======================== 頁首 ======================== */}
+            <header className="mb-7 md:mb-9">
+              <div className="bg-white/90 backdrop-blur-md rounded-[2.25rem] border-2 border-pink-100 shadow-[0_12px_32px_rgba(244,114,182,0.10)] p-5 sm:p-7 flex flex-col md:flex-row items-center justify-between gap-4 relative overflow-hidden">
+                <div className="pointer-events-none absolute top-3 right-5 text-pink-200 text-lg select-none hidden md:block">
+                  ✿ ⋆ ｡ ﾟ ☁︎
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-[1.75rem] bg-gradient-to-br from-amber-100 via-pink-100 to-rose-100 border-2 border-pink-200/80 shadow-inner flex items-center justify-center flex-shrink-0 animate-gentle-float">
+                    <svg viewBox="0 0 80 80" className="w-14 h-14 sm:w-16 sm:h-16" aria-hidden="true">
+                      <circle cx="22" cy="24" r="10" fill="#F6C28B" stroke="#7C5A4C" strokeWidth="2.5" />
+                      <circle cx="22" cy="24" r="5" fill="#FBCFE8" />
+                      <circle cx="58" cy="24" r="10" fill="#F6C28B" stroke="#7C5A4C" strokeWidth="2.5" />
+                      <circle cx="58" cy="24" r="5" fill="#FBCFE8" />
+                      <ellipse cx="40" cy="44" rx="25" ry="22" fill="#FAD7A8" stroke="#7C5A4C" strokeWidth="2.5" />
+                      <path d="M40 22 C40 14, 33 12, 31 16 C34 18, 37 19, 40 22 Z" fill="#86EFAC" stroke="#5A4640" strokeWidth="1.8" />
+                      <path d="M40 22 C40 13, 48 11, 50 16 C47 18, 43 19, 40 22 Z" fill="#4ADE80" stroke="#5A4640" strokeWidth="1.8" />
+                      <circle cx="31" cy="41" r="2.8" fill="#5A4640" />
+                      <circle cx="30" cy="40" r="1" fill="#FFFFFF" />
+                      <circle cx="49" cy="41" r="2.8" fill="#5A4640" />
+                      <circle cx="48" cy="40" r="1" fill="#FFFFFF" />
+                      <ellipse cx="24" cy="47" rx="4.5" ry="2.8" fill="#FDA4AF" opacity="0.75" />
+                      <ellipse cx="56" cy="47" rx="4.5" ry="2.8" fill="#FDA4AF" opacity="0.75" />
+                      <ellipse cx="40" cy="48" rx="8" ry="6" fill="#FFFDF7" />
+                      <ellipse cx="40" cy="46" rx="2.8" ry="2" fill="#7C5A4C" />
+                      <path d="M36.5 50 Q40 53.5 43.5 50" fill="none" stroke="#7C5A4C" strokeWidth="2.2" strokeLinecap="round" />
+                    </svg>
+                  </div>
+
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-pink-50 to-amber-50 border border-pink-200/80 text-rose-600 text-sm font-bold mb-2">
+                      <Coffee className="w-4 h-4 text-rose-400 flex-shrink-0" />
+                      <span>{WARM_QUOTES[quoteIndex]}</span>
+                    </div>
+                    <h1 className="text-3xl sm:text-4xl font-bold tracking-wide text-[#5A4640] flex items-center justify-center sm:justify-start gap-2">
+                      <span>國中小輔導紀錄撰寫助手</span>
+                      <span className="text-2xl sm:text-3xl">🌷</span>
+                    </h1>
+                    <p className="mt-2 text-base sm:text-lg text-[#8A736A] font-medium">
+                      只要記下小事或丟入 LINE 對話，不用傷腦筋就能整理成專業合規紀錄！
+                    </p>
+                  </div>
+                </div>
+
+                {/* 右側工具列 */}
+                <div className="flex flex-wrap items-center justify-center md:justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => { setApiKeyDraft(apiKey); setShowApiModal(true); }}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border-2 border-b-4 text-sm sm:text-base font-bold transition-all active:translate-y-0.5 active:border-b-2 ${
+                      apiKey
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                        : 'bg-pink-50 hover:bg-pink-100 text-rose-700 border-pink-200'
+                    }`}
+                    title="設定您的本機 Gemini API Key（僅存於瀏覽器，不會上傳至 GitHub）"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>{apiKey ? 'API 已連線' : '設定 API Key'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowHistory(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-amber-100/90 hover:bg-amber-200/90 text-amber-900 border-2 border-amber-200 border-b-4 text-sm sm:text-base font-bold transition-all active:translate-y-0.5 active:border-b-2"
+                  >
+                    <History className="w-4 h-4 text-amber-600" />
+                    <span>近期紀錄</span>
+                    {historyList.length > 0 && (
+                      <span className="px-2 py-0.5 text-xs sm:text-sm rounded-full bg-rose-400 text-white font-bold">
+                        {historyList.length}
+                      </span>
+                    )}
+                  </button>
+                  <div className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-50 text-emerald-700 border-2 border-emerald-200/80 text-sm sm:text-base font-bold">
+                    <ShieldCheck className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                    <span>客觀・合規・去識別</span>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            {/* ======================== 主體雙欄區 ======================== */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8 items-start">
+              {/* 左欄：隨手記錄 / LINE 匯入 */}
+              <section className="lg:col-span-6 bg-white/95 backdrop-blur-md rounded-[2.25rem] shadow-[0_14px_34px_rgba(249,168,212,0.14)] border-2 border-pink-100 overflow-hidden">
+                <div className="bg-gradient-to-r from-[#FFF0F5] via-[#FFF6E5] to-[#FEF9C3]/70 px-5 py-4 sm:px-7 sm:py-5 border-b-2 border-dashed border-pink-200/80 flex flex-wrap justify-between items-center gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-400 text-white font-bold text-lg shadow-sm border-2 border-white">
+                      1
+                    </span>
+                    <div>
+                      <h2 className="text-xl sm:text-2xl font-bold text-[#5A4640] flex items-center gap-1.5">
+                        {inputMode === 'line' ? '💬 匯入 LINE 對話紀錄' : '✏️ 隨手記錄小本本'}
+                      </h2>
+                      <p className="text-sm text-[#8A736A] font-medium mt-0.5">
+                        {inputMode === 'line'
+                          ? '上傳 .txt 或貼上對話，自動去識別化轉換成正式紀錄'
+                          : `草稿會自動收好不怕不見，進度 ${filledCount}/5 ⭐`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={requestResetForm}
+                    className="text-sm sm:text-base font-bold text-rose-500 hover:text-rose-600 bg-white hover:bg-rose-50 border-2 border-rose-200 border-b-[3px] px-4 py-2 rounded-full transition-all flex items-center gap-1.5 active:translate-y-0.5"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>清空重寫</span>
+                  </button>
+                </div>
+
+                {/* 雙模式切換 */}
+                <div className="px-5 pt-4 pb-3 sm:px-7 bg-[#FFFDF9] border-b border-pink-100">
+                  <div className="grid grid-cols-2 gap-2 p-1.5 rounded-full bg-pink-50/90 border-2 border-pink-100">
+                    <button
+                      type="button"
+                      onClick={() => setInputMode('manual')}
+                      className={`py-2.5 px-3 rounded-full text-sm sm:text-base font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        inputMode === 'manual'
+                          ? 'bg-white text-rose-600 shadow-sm border-2 border-pink-200'
+                          : 'text-[#8A736A] hover:text-rose-500'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4 text-rose-400 flex-shrink-0" />
+                      <span>手動隨手記錄</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInputMode('line')}
+                      className={`py-2.5 px-3 rounded-full text-sm sm:text-base font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        inputMode === 'line'
+                          ? 'bg-white text-emerald-700 shadow-sm border-2 border-emerald-200'
+                          : 'text-[#8A736A] hover:text-emerald-600'
+                      }`}
+                    >
+                      <MessageCircle className="w-4 h-4 text-[#06C755] flex-shrink-0" />
+                      <span>LINE 紀錄轉換</span>
+                    </button>
+                  </div>
+                </div>
+
+                {inputMode === 'line' ? (
+                  <div className="p-5 sm:p-7 space-y-6">
+                    {/* LINE 測試範本 */}
+                    <div className="rounded-3xl bg-gradient-to-r from-[#F0FDF4] via-[#FFFBEB] to-[#FFF1F2] border-2 border-dashed border-emerald-200 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm sm:text-base font-bold text-emerald-800 flex items-center gap-1.5">
+                          <span>🧸</span>
+                          <span>想先試試看？點一下帶入 LINE 測試範本：</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => downloadLineSampleTxt(LINE_SAMPLE_TEMPLATES[0])}
+                          className="text-sm font-bold px-3.5 py-1.5 rounded-full bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 transition-all inline-flex items-center gap-1 active:scale-95"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>下載範例 .txt 檔</span>
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {LINE_SAMPLE_TEMPLATES.map((sample) => (
+                          <button
+                            key={sample.id}
+                            type="button"
+                            onClick={() => applyLineTemplate(sample)}
+                            className="text-sm font-bold px-4 py-2 rounded-full bg-white hover:bg-emerald-100/80 text-emerald-900 border-2 border-emerald-200/80 border-b-[3px] transition-all active:translate-y-0.5"
+                          >
+                            {sample.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <input
+                      ref={lineFileInputRef}
+                      type="file"
+                      accept=".txt,text/plain"
+                      onChange={handleLineFileInputChange}
+                      className="hidden"
+                    />
+
+                    {/* 檔案上傳區 */}
+                    <div
+                      onClick={() => lineFileInputRef.current?.click()}
+                      onDragOver={(e) => { e.preventDefault(); setIsDraggingFile(true); }}
+                      onDragLeave={() => setIsDraggingFile(false)}
+                      onDrop={handleLineDrop}
+                      className={`cursor-pointer rounded-[2rem] border-2 border-dashed p-6 text-center transition-all ${
+                        isDraggingFile
+                          ? 'border-emerald-400 bg-emerald-50 scale-[1.01]'
+                          : 'border-emerald-300/80 bg-[#F6FEF9] hover:border-emerald-400 hover:bg-emerald-50/70'
+                      }`}
+                    >
+                      <div className="w-14 h-14 mx-auto mb-3 rounded-full bg-white shadow-sm border-2 border-emerald-200 flex items-center justify-center">
+                        <FileUp className="w-7 h-7 text-[#06C755]" />
+                      </div>
+                      <p className="text-base sm:text-lg font-bold text-[#5A4640]">
+                        {lineFileName ? `💌 已載入檔案：${lineFileName}` : '點擊選擇或拖曳 LINE 匯出的 .txt 檔案'}
+                      </p>
+                      <p className="text-sm text-[#8A736A] mt-1.5 leading-relaxed">
+                        LINE 聊天室右上角選單 → 設定 →「傳送聊天紀錄」即可存出 .txt 檔
+                      </p>
+                      <div className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-emerald-700 text-sm font-bold border-2 border-emerald-200 border-b-[3px]">
+                        <Upload className="w-4 h-4" />
+                        <span>{lineFileName ? '更換其他 .txt 檔案' : '選擇 .txt 文字檔'}</span>
+                      </div>
+                    </div>
+
+                    {/* 自動日期篩選 */}
+                    {lineDates.length > 0 && (
+                      <div className="bg-emerald-50/70 border-2 border-emerald-200/70 rounded-3xl p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm sm:text-base font-bold text-emerald-900 flex items-center gap-1.5">
+                            <Calendar className="w-4 h-4 text-emerald-600" />
+                            偵測到 {lineDates.length} 天對話，請勾選要轉換的日期：
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLineDates(lineDates.slice(-3))}
+                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                            >
+                              最近 3 天
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLineDates([...lineDates])}
+                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                            >
+                              全選
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLineDates([])}
+                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200"
+                            >
+                              取消全選
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto custom-scrollbar pr-1">
+                          {lineDates.map((d) => {
+                            const isSelected = selectedLineDates.includes(d);
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                onClick={() => toggleLineDate(d)}
+                                className={`text-sm font-bold px-3.5 py-1.5 rounded-full border-2 transition-all ${
+                                  isSelected
+                                    ? 'bg-emerald-400 text-white border-emerald-500'
+                                    : 'bg-white text-[#8A736A] border-emerald-100 hover:border-emerald-300'
+                                }`}
+                              >
+                                {isSelected ? '✓ ' : ''}{d}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-xs sm:text-sm text-emerald-800/80 font-medium">
+                          已選取 {selectedLineDates.length} 天對話（超過 12,000 字會自動取最新段落以聚焦重點）。
+                        </p>
+                      </div>
+                    )}
+
+                    {/* 貼上對話框 */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-base sm:text-lg font-bold text-[#5A4640] flex items-center gap-2">
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-600 text-sm">✎</span>
+                          <span>或直接貼上 LINE 對話內容</span>
+                        </label>
+                        {lineRawText && (
+                          <button type="button" onClick={handleClearLineData} className="text-sm font-bold text-rose-400 hover:text-rose-600">
+                            清除對話
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        value={lineRawText}
+                        onChange={(e) => processLineRawContent(e.target.value)}
+                        placeholder={`直接從 LINE 複製親師對話貼在這裡，或點上方「🧸 LINE 測試範本」馬上體驗喔！\n例如：\n2026/12/21（一）\n20:15 媽媽 老師您好，不好意思小宇最近晚上都玩手機很晚睡...`}
+                        className="w-full p-4 border-2 border-emerald-200/80 rounded-3xl h-48 focus:ring-4 focus:ring-emerald-100 focus:border-emerald-400 outline-none bg-[#FAFDFB] transition-all text-base leading-relaxed resize-y font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">
+                          指定學生稱呼 <span className="text-[#B5A39B] font-normal">(自動去識別)</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="studentAlias"
+                          placeholder="預設自動轉為 O生（如：陳生）"
+                          value={formData.studentAlias}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">
+                          補充背景說明 <span className="text-[#B5A39B] font-normal">(選填)</span>
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="例：對話中「小宇媽」為案母"
+                          value={lineExtraNote}
+                          onChange={(e) => setLineExtraNote(e.target.value)}
+                          className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* LINE 區轉換操作 */}
+                    <div className="space-y-3 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/70">
+                        <span className="text-sm font-bold text-emerald-900">輸出排版格式：</span>
+                        <div className="inline-flex p-1 rounded-full bg-white border border-emerald-200 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setOutputStyle('bullet')}
+                            className={`px-3.5 py-1.5 rounded-full text-sm font-bold transition-all flex items-center gap-1.5 ${
+                              outputStyle === 'bullet' ? 'bg-emerald-500 text-white' : 'text-[#8A736A] hover:text-emerald-700'
+                            }`}
+                          >
+                            <List className="w-4 h-4" />
+                            <span>標題條列式</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setOutputStyle('paragraph')}
+                            className={`px-3.5 py-1.5 rounded-full text-sm font-bold transition-all flex items-center gap-1.5 ${
+                              outputStyle === 'paragraph' ? 'bg-emerald-500 text-white' : 'text-[#8A736A] hover:text-emerald-700'
+                            }`}
+                          >
+                            <AlignLeft className="w-4 h-4" />
+                            <span>完整段落式</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isParsingLine || isLoading}
+                        onClick={() => handleConvertLineToRecord(true)}
+                        className={`w-full py-4 px-5 rounded-full font-bold text-lg transition-all flex items-center justify-center gap-2 ${
+                          isParsingLine || isLoading
+                            ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
+                            : 'bg-gradient-to-r from-[#06C755] via-emerald-400 to-teal-400 hover:brightness-105 text-white border-b-4 border-emerald-600 shadow-lg shadow-emerald-200/80 active:translate-y-0.5 active:border-b-2'
+                        }`}
+                      >
+                        {isParsingLine ? (
+                          <>
+                            <Loader2 className="w-5 h-5 animate-spin flex-shrink-0" />
+                            <span>正在閱讀對話並施展整理魔法...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-5 h-5 flex-shrink-0" />
+                            <span>✨ 自動轉換為三版本輔導紀錄</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isParsingLine || isLoading}
+                        onClick={() => handleConvertLineToRecord(false)}
+                        className="w-full py-3.5 px-4 rounded-full font-bold text-sm sm:text-base bg-amber-50 hover:bg-amber-100 text-amber-800 border-2 border-amber-200 border-b-[3px] transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 active:translate-y-0.5"
+                      >
+                        <span>僅萃取重點並填入左側表單（先檢查微調再生成）</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* 常見情境範本 */}
+                    <div className="px-5 py-4 sm:px-7 bg-gradient-to-r from-amber-50/70 to-pink-50/50 border-b border-pink-100">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-rose-700/85 mb-2.5">
+                        <BookOpen className="w-4 h-4 text-rose-400" />
+                        <span>常見情境快速試填（點一下即可套用修改）：</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {SCENARIO_TEMPLATES.map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => applyTemplate(tpl)}
+                            className="text-sm font-bold px-4 py-2 rounded-full bg-white hover:bg-pink-50 text-[#5A4640] border-2 border-pink-200/80 border-b-[3px] transition-all active:translate-y-0.5"
+                          >
+                            {tpl.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 手動表單（無滾軸一次展開） */}
+                    <div className="p-5 sm:p-7 space-y-7">
+                      {/* ① 基本資料 */}
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-lg font-bold text-[#5A4640] flex items-center gap-2">
+                            <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-pink-100 text-rose-500 text-sm font-bold">①</span>
+                            <span>基本資料</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={handleSetNow}
+                            className="text-sm font-bold bg-amber-100/80 hover:bg-amber-200/80 text-amber-900 border-2 border-amber-200 border-b-[3px] px-4 py-1.5 rounded-full transition-all flex items-center gap-1.5 active:translate-y-0.5"
+                          >
+                            <Clock className="w-4 h-4 text-amber-600" />
+                            <span>一鍵帶入現在時間</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">日期與時間</label>
+                            <input
+                              type="datetime-local"
+                              name="dateTime"
+                              value={formData.dateTime}
+                              onChange={handleInputChange}
+                              className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">節次</label>
+                            <select
+                              name="period"
+                              value={formData.period}
+                              onChange={handleInputChange}
+                              className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640]"
+                            >
+                              <option value="" disabled>請選擇節次</option>
+                              {PERIOD_OPTIONS.map((option) => (
+                                <option key={option} value={option}>{option}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">會談方式</label>
+                            <select
+                              name="method"
+                              value={formData.method}
+                              onChange={handleInputChange}
+                              className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640]"
+                            >
+                              {METHOD_OPTIONS.map((option) => (
+                                <option key={option} value={option}>{option}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">會談對象</label>
+                            <select
+                              name="target"
+                              value={formData.target}
+                              onChange={handleInputChange}
+                              className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640]"
+                            >
+                              {TARGET_OPTIONS.map((option) => (
+                                <option key={option} value={option}>
+                                  {option === '相關人員' ? '相關人員（請註明）' : option}
+                                </option>
+                              ))}
+                            </select>
+                            {formData.target === '相關人員' && (
+                              <input
+                                type="text"
+                                name="targetOther"
+                                placeholder="請輸入身分，如：社工、護理師"
+                                value={formData.targetOther}
+                                onChange={handleInputChange}
+                                className="mt-2.5 w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base"
+                              />
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">
+                            學生稱呼 <span className="text-[#B5A39B] font-normal">(選填，留空將沿用內文稱呼或預設為「O生」)</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="studentAlias"
+                            placeholder="例：陳生、林生（未填預設 O生）"
+                            value={formData.studentAlias}
+                            onChange={handleInputChange}
+                            className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* ② 資訊來源 */}
+                      <div className="space-y-3">
+                        <label className="text-lg font-bold text-[#5A4640] flex items-center gap-2">
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 text-amber-600 text-sm font-bold">②</span>
+                          <span>資訊來源</span>
+                          <span className="text-sm font-normal text-[#B5A39B]">(可複選)</span>
+                        </label>
+                        <div className="flex flex-wrap gap-2.5">
+                          {SOURCE_OPTIONS.map((option) => {
+                            const checked = formData.sources.includes(option.id);
+                            return (
+                              <label
+                                key={option.id}
+                                className={`flex items-center gap-2 cursor-pointer px-4 py-2.5 rounded-full border-2 text-base font-bold transition-all ${
+                                  checked
+                                    ? 'bg-pink-50 border-pink-300 text-rose-700'
+                                    : 'bg-white border-pink-100 text-[#8A736A] hover:bg-pink-50/40'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => handleSourceChange(option.id)}
+                                  className="w-4 h-4 accent-rose-400 rounded"
+                                />
+                                <span>{option.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        {formData.sources.includes('other') && (
+                          <input
+                            type="text"
+                            name="sourceOther"
+                            placeholder="請註明其他資訊來源身分（例：科任老師、同班同學）"
+                            value={formData.sourceOther}
+                            onChange={handleInputChange}
+                            className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base"
+                          />
+                        )}
+                      </div>
+
+                      {/* ③ 發生了什麼事？ */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-lg font-bold text-[#5A4640] flex items-center gap-2">
+                            <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-rose-100 text-rose-500 text-sm font-bold">③</span>
+                            <span>發生了什麼事？</span>
+                          </label>
+                          {speechSupported && (
+                            <button
+                              type="button"
+                              onClick={() => toggleVoiceInput('eventSummary')}
+                              className={`text-sm font-bold px-3.5 py-1.5 rounded-full flex items-center gap-1 transition-all border-2 ${
+                                listeningField === 'eventSummary'
+                                  ? 'bg-rose-400 text-white border-rose-500 animate-pulse'
+                                  : 'bg-white text-[#7C5A4C] border-pink-200 hover:bg-pink-50'
+                              }`}
+                            >
+                              {listeningField === 'eventSummary' ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-rose-400" />}
+                              <span className="hidden sm:inline">語音</span>
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {QUICK_CHIPS.eventSummary.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => appendQuickChip('eventSummary', chip)}
+                              className="inline-flex items-center gap-1 text-sm font-bold px-3.5 py-1.5 rounded-full bg-[#FFF5F7] hover:bg-pink-100 text-rose-700 border border-pink-200/80 transition-all active:scale-95"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-rose-400" />
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          name="eventSummary"
+                          value={formData.eventSummary}
+                          onChange={handleInputChange}
+                          placeholder="不用擔心修辭，直接寫下已知事實即可（例：陳生這週連續遲到、下課與同學發生口角、情緒低落...）"
+                          className="w-full p-4 border-2 border-pink-100 rounded-3xl h-36 focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base leading-relaxed resize-y font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                        />
+                      </div>
+
+                      {/* ④ 我的處理方式 */}
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-lg font-bold text-[#5A4640] flex items-center gap-2">
+                            <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 text-amber-600 text-sm font-bold">④</span>
+                            <span>我的處理方式</span>
+                          </label>
+                          <div className="flex items-center gap-2">
+                            {speechSupported && (
+                              <button
+                                type="button"
+                                onClick={() => toggleVoiceInput('actions')}
+                                className={`text-sm font-bold px-3.5 py-1.5 rounded-full flex items-center gap-1 transition-all border-2 ${
+                                  listeningField === 'actions'
+                                    ? 'bg-rose-400 text-white border-rose-500 animate-pulse'
+                                    : 'bg-white text-[#7C5A4C] border-pink-200 hover:bg-pink-50'
+                                }`}
+                              >
+                                {listeningField === 'actions' ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-rose-400" />}
+                                <span className="hidden sm:inline">語音</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleSuggestActions}
+                              disabled={isSuggestingActions}
+                              className="text-sm font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 px-4 py-1.5 rounded-full transition-all flex items-center gap-1.5 disabled:opacity-50 border-2 border-amber-200 border-b-[3px] active:translate-y-0.5"
+                            >
+                              {isSuggestingActions ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lightbulb className="w-4 h-4 text-amber-600" />}
+                              <span>AI 建議策略</span>
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {QUICK_CHIPS.actions.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => appendQuickChip('actions', chip)}
+                              className="inline-flex items-center gap-1 text-sm font-bold px-3.5 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 transition-all active:scale-95"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-amber-500" />
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          name="actions"
+                          value={formData.actions}
+                          onChange={handleInputChange}
+                          placeholder="當下或後續如何處理？（例：個別會談同理情緒、協調溝通、通知家長、知會輔導室或學務處...）"
+                          className="w-full p-4 border-2 border-pink-100 rounded-3xl h-32 focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base leading-relaxed resize-y font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                        />
+                      </div>
+
+                      {/* ⑤ 學生或家長的回應 */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-lg font-bold text-[#5A4640] flex items-center gap-2">
+                            <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-600 text-sm font-bold">⑤</span>
+                            <span>學生或家長的回應</span>
+                            <span className="text-sm font-normal text-[#B5A39B]">(選填)</span>
+                          </label>
+                          {speechSupported && (
+                            <button
+                              type="button"
+                              onClick={() => toggleVoiceInput('response')}
+                              className={`text-sm font-bold px-3.5 py-1.5 rounded-full flex items-center gap-1 transition-all border-2 ${
+                                listeningField === 'response'
+                                  ? 'bg-rose-400 text-white border-rose-500 animate-pulse'
+                                  : 'bg-white text-[#7C5A4C] border-pink-200 hover:bg-pink-50'
+                              }`}
+                            >
+                              {listeningField === 'response' ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-rose-400" />}
+                              <span className="hidden sm:inline">語音</span>
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {QUICK_CHIPS.response.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => appendQuickChip('response', chip)}
+                              className="inline-flex items-center gap-1 text-sm font-bold px-3.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 transition-all active:scale-95"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-emerald-500" />
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          name="response"
+                          value={formData.response}
+                          onChange={handleInputChange}
+                          placeholder="對方說了什麼？情緒與態度如何？有無共同約定或配合意願？"
+                          className="w-full p-4 border-2 border-pink-100 rounded-3xl h-28 focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base leading-relaxed resize-y font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                        />
+                      </div>
+
+                      {/* ⑥ 後續需要追蹤嗎？ */}
+                      <div className="space-y-3">
+                        <label className="text-lg font-bold text-[#5A4640] flex items-center gap-2">
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-sky-100 text-sky-600 text-sm font-bold">⑥</span>
+                          <span>後續需要追蹤嗎？</span>
+                        </label>
+                        <div className="flex flex-wrap gap-3">
+                          <label
+                            className={`flex items-center gap-2 cursor-pointer px-4 py-2.5 rounded-full border-2 text-base font-bold transition-all ${
+                              formData.needsFollowUp === 'no'
+                                ? 'bg-pink-50 border-pink-300 text-rose-700'
+                                : 'bg-white border-pink-100 text-[#8A736A] hover:bg-pink-50/40'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="needsFollowUp"
+                              value="no"
+                              checked={formData.needsFollowUp === 'no'}
+                              onChange={handleInputChange}
+                              className="w-4 h-4 accent-rose-400"
+                            />
+                            <span>不用了，暫時結案</span>
+                          </label>
+                          <label
+                            className={`flex items-center gap-2 cursor-pointer px-4 py-2.5 rounded-full border-2 text-base font-bold transition-all ${
+                              formData.needsFollowUp === 'yes'
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                : 'bg-white border-pink-100 text-[#8A736A] hover:bg-emerald-50/40'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="needsFollowUp"
+                              value="yes"
+                              checked={formData.needsFollowUp === 'yes'}
+                              onChange={handleInputChange}
+                              className="w-4 h-4 accent-emerald-500"
+                            />
+                            <span>需要，持續關心追蹤</span>
+                          </label>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                          <input
+                            type="text"
+                            name="followUpNote"
+                            placeholder={formData.needsFollowUp === 'yes' ? '請簡單輸入追蹤重點（例：下週持續觀察到校時間與上課精神）' : '若暫無追蹤需求可留空'}
+                            value={formData.followUpNote}
+                            onChange={handleInputChange}
+                            disabled={formData.needsFollowUp === 'no'}
+                            className={`flex-1 px-4 py-3 border-2 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none text-base font-medium ${
+                              formData.needsFollowUp === 'no'
+                                ? 'bg-stone-50 border-stone-200 text-stone-400 cursor-not-allowed'
+                                : 'bg-[#FFFDF9] border-pink-100 text-[#5A4640]'
+                            }`}
+                          />
+                          {formData.needsFollowUp === 'yes' && (
+                            <button
+                              type="button"
+                              onClick={handleSuggestFollowUp}
+                              disabled={isSuggestingFollowUp}
+                              className="text-sm sm:text-base font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 px-4 py-3 rounded-full transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap border-2 border-emerald-200 border-b-[3px] active:translate-y-0.5"
+                            >
+                              {isSuggestingFollowUp ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />}
+                              <span>AI 建議重點</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </section>
+
+              {/* 右欄：生成按鈕與三版本結果 */}
+              <section ref={resultSectionRef} className="lg:col-span-6 flex flex-col gap-6 lg:sticky lg:top-6">
+                <div className="bg-white/95 backdrop-blur-md rounded-[2.25rem] shadow-[0_14px_34px_rgba(251,191,36,0.14)] border-2 border-amber-100 p-5 sm:p-7">
+                  <div className="flex items-center gap-3 mb-4">
+                    <span className="inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-400 text-white font-bold text-lg shadow-sm border-2 border-white flex-shrink-0">
+                      2
+                    </span>
+                    <div>
+                      <h2 className="text-xl sm:text-2xl font-bold text-[#5A4640]">🪄 一鍵施展整理魔法</h2>
+                      <p className="text-sm text-[#8A736A] font-medium mt-0.5">
+                        自動產出「簡短、標準、詳細」三版本，可自由選擇條列式或段落式！
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 條列式 / 段落式切換 */}
+                  <div className="mb-4 p-1.5 rounded-2xl bg-amber-50/80 border-2 border-amber-100 grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isConvertingStyle || isLoading}
+                      onClick={() => handleSwitchOutputStyle('bullet')}
+                      className={`py-2.5 px-3 rounded-xl text-sm sm:text-base font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        outputStyle === 'bullet'
+                          ? 'bg-white text-amber-900 shadow-sm border-2 border-amber-300'
+                          : 'text-[#8A736A] hover:text-amber-800 border-2 border-transparent'
+                      }`}
+                    >
+                      <List className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                      <span>標題條列式</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isConvertingStyle || isLoading}
+                      onClick={() => handleSwitchOutputStyle('paragraph')}
+                      className={`py-2.5 px-3 rounded-xl text-sm sm:text-base font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        outputStyle === 'paragraph'
+                          ? 'bg-white text-rose-700 shadow-sm border-2 border-pink-300'
+                          : 'text-[#8A736A] hover:text-rose-600 border-2 border-transparent'
+                      }`}
+                    >
+                      <AlignLeft className="w-4 h-4 text-rose-400 flex-shrink-0" />
+                      <span>完整段落式</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={handleGenerate}
+                      disabled={isLoading || isParsingLine || isConvertingStyle}
+                      className={`w-full py-4 px-6 rounded-full font-bold text-lg sm:text-xl transition-all flex items-center justify-center gap-2.5 ${
+                        isLoading || isParsingLine || isConvertingStyle
+                          ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
+                          : 'bg-gradient-to-r from-[#FF9A9E] via-[#FDB87D] to-[#FBD16A] hover:brightness-105 text-white border-b-4 border-rose-400 shadow-lg shadow-pink-200/80 active:translate-y-0.5 active:border-b-2'
+                      }`}
+                    >
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="w-6 h-6 animate-spin flex-shrink-0" />
+                          <span>小助手正在用心撰寫三個版本...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-6 h-6 flex-shrink-0" />
+                          <span>✨ 生成{outputStyle === 'paragraph' ? '段落式' : '條列式'}輔導紀錄</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyReadyPrompt}
+                      className="w-full py-2.5 px-4 rounded-full text-sm font-bold text-[#8A736A] hover:text-rose-600 bg-[#FFFDF9] hover:bg-pink-50 border-2 border-dashed border-pink-200 transition-all flex items-center justify-center gap-1.5"
+                    >
+                      <Copy className="w-4 h-4" />
+                      <span>免 API Key：一鍵複製完整指令（貼給 Gemini / ChatGPT）</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 結果區 */}
+                <div className="bg-white/95 backdrop-blur-md rounded-[2.25rem] shadow-[0_14px_34px_rgba(110,231,183,0.16)] border-2 border-emerald-100 flex-1 flex flex-col overflow-hidden min-h-[480px]">
+                  <div className="bg-gradient-to-r from-[#ECFDF5] via-[#F0FDFA] to-[#FFFBEB] px-5 py-4 sm:px-7 sm:py-5 border-b-2 border-dashed border-emerald-200/80 flex flex-wrap justify-between items-center gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-600 border-2 border-white">
+                        <ClipboardList className="w-5 h-5" />
+                      </span>
+                      <div>
+                        <h2 className="text-xl sm:text-2xl font-bold text-emerald-900 flex items-center gap-2">
+                          <span>💌 完成囉！生成結果</span>
+                          {generatedVersions && (
+                            <span className="text-sm font-bold px-3 py-0.5 rounded-full bg-white text-emerald-700 border-2 border-emerald-200">
+                              {currentCharCount} 字
+                            </span>
+                          )}
+                        </h2>
+                        <p className="text-sm text-[#7E8F87] font-medium">可以直接修改內容再複製或下載喔</p>
+                      </div>
+                    </div>
+
+                    {generatedVersions && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handlePrint}
+                          className="text-sm sm:text-base font-bold px-3.5 py-2 rounded-full flex items-center gap-1.5 transition-all bg-white text-[#5A4640] hover:text-emerald-700 border-2 border-emerald-200 border-b-[3px] active:translate-y-0.5"
+                        >
+                          <Printer className="w-4 h-4" />
+                          <span className="hidden sm:inline">列印</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={downloadAsTxt}
+                          className="text-sm sm:text-base font-bold px-3.5 py-2 rounded-full flex items-center gap-1.5 transition-all bg-white text-emerald-700 border-2 border-emerald-200 border-b-[3px] hover:bg-emerald-50 active:translate-y-0.5"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>下載</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard()}
+                          className={`text-sm sm:text-base font-bold px-4 py-2 rounded-full flex items-center gap-1.5 transition-all border-b-[3px] active:translate-y-0.5 ${
+                            copied
+                              ? 'bg-emerald-500 text-white border-emerald-700 shadow-sm'
+                              : 'bg-gradient-to-r from-emerald-400 to-teal-400 hover:brightness-105 text-white border-emerald-600'
+                          }`}
+                        >
+                          {copied ? (
+                            <><Check className="w-4 h-4" /><span>已複製！</span></>
+                          ) : (
+                            <><Copy className="w-4 h-4" /><span>點我複製</span></>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {generatedVersions ? (
+                    <div className="flex-1 flex flex-col">
+                      <div className="grid grid-cols-3 gap-1.5 p-2 bg-emerald-50/60 border-b border-emerald-100">
+                        {[
+                          { id: 'short', label: '簡短版', hint: '精要快速' },
+                          { id: 'standard', label: '標準版', hint: '推薦建檔' },
+                          { id: 'detailed', label: '詳細版', hint: '完整檢核' }
+                        ].map((tab) => {
+                          const isActive = activeTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setActiveTab(tab.id)}
+                              className={`py-2.5 px-2 rounded-2xl transition-all flex flex-col items-center justify-center ${
+                                isActive
+                                  ? 'bg-white text-emerald-800 shadow-sm border-2 border-emerald-300'
+                                  : 'text-[#8A736A] hover:text-emerald-700 hover:bg-white/60 border-2 border-transparent'
+                              }`}
+                            >
+                              <span className="text-sm sm:text-base font-bold">{tab.label}</span>
+                              <span className="text-xs font-medium opacity-75">{tab.hint}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="px-5 py-3 bg-[#FAFDFB] border-b border-emerald-100/70 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[#8A736A] flex items-center gap-1.5">
+                            {outputStyle === 'paragraph' ? <AlignLeft className="w-4 h-4 text-rose-400" /> : <List className="w-4 h-4 text-emerald-500" />}
+                            目前格式：
+                          </span>
+                          <div className="inline-flex p-0.5 rounded-full bg-emerald-50 border border-emerald-200 gap-0.5">
+                            <button
+                              type="button"
+                              disabled={isConvertingStyle || isRefining}
+                              onClick={() => handleSwitchOutputStyle('bullet')}
+                              className={`text-sm font-bold px-3.5 py-1 rounded-full transition-all flex items-center gap-1 disabled:opacity-50 ${
+                                outputStyle === 'bullet' ? 'bg-emerald-500 text-white' : 'text-[#8A736A] hover:text-emerald-700'
+                              }`}
+                            >
+                              <List className="w-3.5 h-3.5" />
+                              <span>條列式</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isConvertingStyle || isRefining}
+                              onClick={() => handleSwitchOutputStyle('paragraph')}
+                              className={`text-sm font-bold px-3.5 py-1 rounded-full transition-all flex items-center gap-1 disabled:opacity-50 ${
+                                outputStyle === 'paragraph' ? 'bg-rose-400 text-white' : 'text-[#8A736A] hover:text-rose-600'
+                              }`}
+                            >
+                              <AlignLeft className="w-3.5 h-3.5" />
+                              <span>段落式</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[#8A736A] flex items-center gap-1.5">
+                            <Wand2 className="w-4 h-4 text-emerald-500" />
+                            微調語氣：
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isRefining || isConvertingStyle}
+                              onClick={() => handleRefineCurrent('concise')}
+                              className="text-sm font-bold px-3.5 py-1 rounded-full bg-white hover:bg-emerald-50 text-[#5A4640] hover:text-emerald-700 border border-emerald-200 disabled:opacity-50"
+                            >
+                              ✂️ 更精簡
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isRefining || isConvertingStyle}
+                              onClick={() => handleRefineCurrent('objective')}
+                              className="text-sm font-bold px-3.5 py-1 rounded-full bg-white hover:bg-emerald-50 text-[#5A4640] hover:text-emerald-700 border border-emerald-200 disabled:opacity-50"
+                            >
+                              🛡️ 再檢查客觀中性
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isRefining || isConvertingStyle}
+                              onClick={() => handleRefineCurrent('positive')}
+                              className="text-sm font-bold px-3.5 py-1 rounded-full bg-white hover:bg-emerald-50 text-[#5A4640] hover:text-emerald-700 border border-emerald-200 disabled:opacity-50"
+                            >
+                              🌟 加入正向亮點
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="relative flex-1 flex flex-col">
+                        {(isRefining || isConvertingStyle) && (
+                          <div className="absolute inset-0 bg-white/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center gap-2 text-emerald-700 font-bold text-base">
+                            <Loader2 className="w-6 h-6 animate-spin" />
+                            <span>
+                              {isConvertingStyle
+                                ? `正在轉換為${outputStyle === 'bullet' ? '完整段落式' : '標題條列式'}...`
+                                : '正在為您細心潤飾語句...'}
+                            </span>
+                          </div>
+                        )}
+                        <textarea
+                          className="w-full flex-1 min-h-[400px] p-5 sm:p-6 text-base sm:text-lg font-medium text-[#5A4640] bg-transparent outline-none resize-y leading-9 custom-scrollbar"
+                          value={generatedVersions[activeTab]}
+                          onChange={(e) => {
+                            const newValue = e.target.value;
+                            const otherStyle = outputStyle === 'bullet' ? 'paragraph' : 'bullet';
+                            setGeneratedByStyle((prev) => ({
+                              ...prev,
+                              [outputStyle]: { ...prev[outputStyle], [activeTab]: newValue },
+                              [otherStyle]: null
+                            }));
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex-1 flex flex-col items-center justify-center text-[#9A857C] p-8 text-center space-y-4">
+                      <div className="w-20 h-20 rounded-full bg-gradient-to-br from-pink-50 via-amber-50 to-emerald-50 border-2 border-dashed border-pink-200 flex items-center justify-center shadow-inner text-3xl">
+                        ☁️
+                      </div>
+                      <div className="space-y-2 max-w-sm">
+                        <p className="font-bold text-[#5A4640] text-lg">輔導紀錄小信紙正等著您 ✨</p>
+                        <p className="text-sm sm:text-base text-[#9A857C] leading-relaxed">
+                          在左側隨手輸入事件，或切到「💬 LINE 紀錄轉換」點選測試範本，馬上就能產出可愛又專業的紀錄喔！
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            {/* 頁尾版權 */}
+            <footer className="mt-12 text-center text-[#9A857C] text-sm sm:text-base font-bold pt-6 pb-4 border-t-2 border-dashed border-pink-200/70">
+              <p className="flex items-center justify-center gap-1.5">
+                <span>© 2026 鄭念慈 版權所有</span>
+                <Heart className="w-4 h-4 text-rose-400 fill-rose-300" />
+              </p>
+            </footer>
+          </div>
+
+          {/* 近期歷史紀錄抽屜 */}
+          {showHistory && (
+            <div className="fixed inset-0 bg-[#5A4640]/30 backdrop-blur-sm z-50 flex justify-end" onClick={() => setShowHistory(false)}>
+              <div className="bg-[#FFFDF9] w-full max-w-md h-full shadow-2xl flex flex-col border-l-2 border-pink-100" onClick={(e) => e.stopPropagation()}>
+                <div className="px-6 py-5 bg-gradient-to-r from-pink-50 to-amber-50 border-b-2 border-dashed border-pink-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-2xl">🗂️</span>
+                    <div>
+                      <h3 className="font-bold text-[#5A4640] text-xl">近期生成紀錄</h3>
+                      <p className="text-sm text-[#8A736A]">僅暫存於您的本機瀏覽器中（最多 15 筆）</p>
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => setShowHistory(false)} className="p-2 rounded-full bg-white hover:bg-pink-50 text-[#8A736A] border border-pink-100">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-5 space-y-3 custom-scrollbar">
+                  {historyList.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center text-[#9A857C] space-y-3 py-12">
+                      <span className="text-4xl">🧸</span>
+                      <p className="text-base font-bold text-[#5A4640]">目前還沒有生成紀錄喔</p>
+                      <p className="text-sm">生成後的輔導紀錄會自動為您收在這裡，方便隨時回顧複製。</p>
+                    </div>
+                  ) : (
+                    historyList.map((item) => (
+                      <div
+                        key={item.id}
+                        onClick={() => loadHistoryItem(item)}
+                        className="group bg-white hover:bg-pink-50/50 border-2 border-pink-100 hover:border-pink-300 rounded-3xl p-4 cursor-pointer transition-all"
+                      >
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <span className="text-sm font-bold text-rose-600 bg-pink-50 px-3 py-0.5 rounded-full">
+                            {item.createdAt} ・ {item.period}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => deleteHistoryItem(item.id, e)}
+                            className="p-1.5 rounded-full text-stone-300 hover:text-rose-500 hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <p className="text-base font-bold text-[#5A4640] line-clamp-2 mb-2">{item.summaryTitle || '（無摘要）'}</p>
+                        <div className="flex items-center justify-between text-sm text-[#9A857C]">
+                          <span>{item.method}</span>
+                          <span className="text-rose-500 font-bold group-hover:underline">點此載入檢視 →</span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* API Key 設定視窗（GitHub Pages 安全模式） */}
+          {showApiModal && (
+            <div className="fixed inset-0 bg-[#5A4640]/35 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setShowApiModal(false)}>
+              <div className="bg-white p-6 sm:p-7 rounded-[2.25rem] shadow-2xl max-w-md w-full border-2 border-amber-200 space-y-4" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-11 h-11 rounded-full bg-amber-100 flex items-center justify-center text-xl">🔑</span>
+                    <h3 className="text-xl font-bold text-[#5A4640]">設定 Gemini API Key</h3>
+                  </div>
+                  <button type="button" onClick={() => setShowApiModal(false)} className="p-1.5 rounded-full hover:bg-pink-50 text-[#8A736A]">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <p className="text-sm sm:text-base text-[#8A736A] leading-relaxed">
+                  放上 GitHub Pages 後，填入免費的 Gemini API Key 即可直接在網頁內一鍵生成。金鑰<strong className="text-rose-600">只儲存在您自己的瀏覽器</strong>，絕對不會上傳或外洩！
+                </p>
+                <input
+                  type="password"
+                  placeholder="貼上您的 Google Gemini API Key"
+                  value={apiKeyDraft}
+                  onChange={(e) => setApiKeyDraft(e.target.value)}
+                  className="w-full px-4 py-3 border-2 border-pink-200 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none bg-[#FFFDF9] text-base font-mono"
+                />
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSaveApiKey}
+                    className="w-full bg-gradient-to-r from-[#FF9A9E] to-[#FDB87D] hover:brightness-105 text-white px-6 py-3.5 rounded-full font-bold text-base border-b-4 border-rose-400 shadow-md transition-all active:translate-y-0.5"
+                  >
+                    儲存並開始一鍵生成
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowApiModal(false); handleCopyReadyPrompt(); }}
+                    className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-5 py-3 rounded-full font-bold text-sm sm:text-base border-2 border-emerald-200 transition-all"
+                  >
+                    不想申請 Key？直接複製指令貼給 AI 📋
+                  </button>
+                  <a
+                    href="https://aistudio.google.com/app/apikey"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block text-center text-sm text-[#9A857C] hover:text-rose-500 underline pt-1"
+                  >
+                    前往 Google AI Studio 免費取得 API Key ↗
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 自訂提示視窗 */}
+          {alertMsg && (
+            <div className="fixed inset-0 bg-[#5A4640]/30 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setAlertMsg('')}>
+              <div className="bg-white p-6 sm:p-7 rounded-[2.25rem] shadow-2xl max-w-sm w-full text-center border-2 border-pink-200" onClick={(e) => e.stopPropagation()}>
+                <div className="bg-amber-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner text-3xl">🌷</div>
+                <p className="text-[#5A4640] font-bold mb-6 text-lg leading-relaxed">{alertMsg}</p>
+                <button
+                  type="button"
+                  onClick={() => setAlertMsg('')}
+                  className="w-full bg-gradient-to-r from-[#FF9A9E] to-[#FDB87D] hover:brightness-105 text-white px-6 py-3.5 rounded-full font-bold text-base border-b-4 border-rose-400 shadow-md active:translate-y-0.5"
+                >
+                  我知道了
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 自訂確認視窗 */}
+          {confirmState && (
+            <div className="fixed inset-0 bg-[#5A4640]/30 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setConfirmState(null)}>
+              <div className="bg-white p-6 sm:p-7 rounded-[2.25rem] shadow-2xl max-w-sm w-full text-center border-2 border-rose-200" onClick={(e) => e.stopPropagation()}>
+                <div className="bg-rose-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner text-3xl">🫧</div>
+                <h3 className="text-xl font-bold text-[#5A4640] mb-2">{confirmState.title}</h3>
+                <p className="text-base text-[#8A736A] font-medium mb-6 leading-relaxed">{confirmState.message}</p>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmState(null)}
+                    className="flex-1 bg-stone-100 hover:bg-stone-200 text-[#6B5A54] px-5 py-3 rounded-full font-bold text-base border-b-[3px] border-stone-300 active:translate-y-0.5"
+                  >
+                    先不要
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmState.onConfirm}
+                    className="flex-1 bg-rose-400 hover:bg-rose-500 text-white px-5 py-3 rounded-full font-bold text-base border-b-[3px] border-rose-600 shadow-md active:translate-y-0.5"
+                  >
+                    {confirmState.confirmText || '確定'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<CounselingRecordHelper />);
+  </script>
+</body>
+</html>
