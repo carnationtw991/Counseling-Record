@@ -502,7 +502,8 @@
     const HISTORY_STORAGE_KEY = 'counseling_helper_history_v2';
     const API_KEY_STORAGE_KEY = 'counseling_helper_gemini_api_key';
     const API_MODEL_STORAGE_KEY = 'counseling_helper_gemini_model';
-    const APP_VERSION = 'v2.3';
+    const APP_VERSION = 'v2.4';
+    const MAX_HISTORY_ITEMS = 50;
 
     // 目前支援免費層且穩定的預設模型清單（依序自動備援切換）
     const DEFAULT_FALLBACK_MODELS = [
@@ -664,6 +665,7 @@
       const recognitionRef = useRef(null);
       const resultSectionRef = useRef(null);
       const lineFileInputRef = useRef(null);
+      const jsonFileInputRef = useRef(null);
       const generatedVersions = generatedByStyle[outputStyle];
 
       useEffect(() => {
@@ -1304,7 +1306,7 @@ ${formatRules}
                 paragraph: targetStyle === 'paragraph' ? cleanedVersions : null
               }
             };
-            setHistoryList((prev) => [newEntry, ...prev].slice(0, 15));
+            setHistoryList((prev) => [newEntry, ...prev].slice(0, MAX_HISTORY_ITEMS));
             showToast(targetStyle === 'paragraph' ? '三種版本的「段落式」輔導紀錄已完成囉 ✨' : '三種版本的「標題條列式」輔導紀錄已完成囉 ✨');
 
             if (window.innerWidth < 1024 && resultSectionRef.current) {
@@ -1554,7 +1556,7 @@ ${chatExcerpt}
                 paragraph: targetStyle === 'paragraph' ? cleanedVersions : null
               }
             };
-            setHistoryList((prev) => [newEntry, ...prev].slice(0, 15));
+            setHistoryList((prev) => [newEntry, ...prev].slice(0, MAX_HISTORY_ITEMS));
             showToast(isParagraph ? '已從 LINE 對話自動完成「段落式」輔導紀錄 ✨' : '已從 LINE 對話自動完成「標題條列式」輔導紀錄 ✨');
             if (window.innerWidth < 1024 && resultSectionRef.current) {
               setTimeout(() => resultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
@@ -1788,6 +1790,192 @@ ${chatExcerpt}
         showToast('已移除該筆歷史紀錄');
       };
 
+      // =======================================================================
+      // JSON 匯出與匯入備份功能（跨裝置同步與留存，絕不包含 API Key）
+      // =======================================================================
+      const handleExportJson = () => {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const dateTag = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+        const backupPayload = {
+          app: '國中小輔導紀錄撰寫助手',
+          version: APP_VERSION,
+          exportedAt: now.toISOString(),
+          currentDraft: {
+            formData,
+            outputStyle,
+            generatedByStyle,
+            activeTab
+          },
+          historyList
+        };
+
+        try {
+          const jsonStr = JSON.stringify(backupPayload, null, 2);
+          const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `輔導紀錄備份_${dateTag}.json`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast(`已匯出 JSON 備份（含目前草稿與 ${historyList.length} 筆紀錄，不含 API Key）💾`);
+        } catch {
+          setAlertMsg('匯出 JSON 檔案時發生錯誤，請稍後再試一次喔！');
+        }
+      };
+
+      // 匯出單筆歷史紀錄為 JSON
+      const handleExportSingleHistoryJson = (item, e) => {
+        e.stopPropagation();
+        try {
+          const singlePayload = {
+            app: '國中小輔導紀錄撰寫助手',
+            version: APP_VERSION,
+            exportedAt: new Date().toISOString(),
+            singleRecord: item
+          };
+          const jsonStr = JSON.stringify(singlePayload, null, 2);
+          const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          const safeTitle = (item.summaryTitle || '單筆紀錄').replace(/[\\/:*?"<>|]/g, '').slice(0, 14);
+          link.download = `輔導紀錄_${safeTitle}.json`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast('已匯出單筆紀錄 JSON 檔 💾');
+        } catch {
+          setAlertMsg('匯出單筆 JSON 時發生錯誤，請稍後再試。');
+        }
+      };
+
+      // 匯入 JSON 備份檔（支援完整備份、單筆紀錄或純表單格式）
+      const handleImportJsonFile = (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          try {
+            const rawText = event.target?.result;
+            if (typeof rawText !== 'string' || !rawText.trim()) {
+              setAlertMsg('讀取到的 JSON 檔案是空的，請確認檔案內容喔！');
+              return;
+            }
+            const parsed = JSON.parse(rawText);
+            if (!parsed || typeof parsed !== 'object') {
+              setAlertMsg('JSON 格式不正確，請確認是否為本助手匯出的備份檔。');
+              return;
+            }
+
+            // 解析可匯入的歷史紀錄與草稿
+            let importedHistory = [];
+            let importedDraft = null;
+
+            if (parsed.singleRecord && typeof parsed.singleRecord === 'object') {
+              const item = parsed.singleRecord;
+              importedHistory = [item];
+              importedDraft = {
+                formData: item.formSnapshot || null,
+                outputStyle: item.outputStyle || 'bullet',
+                generatedByStyle: item.versionsByStyle || (item.versions ? {
+                  bullet: (item.outputStyle || 'bullet') === 'bullet' ? item.versions : null,
+                  paragraph: item.outputStyle === 'paragraph' ? item.versions : null
+                } : null),
+                activeTab: 'standard'
+              };
+            } else if (Array.isArray(parsed.historyList) || parsed.currentDraft) {
+              if (Array.isArray(parsed.historyList)) {
+                importedHistory = parsed.historyList.filter((item) => item && typeof item === 'object');
+              }
+              if (parsed.currentDraft && typeof parsed.currentDraft === 'object') {
+                importedDraft = parsed.currentDraft;
+              }
+            } else if (parsed.formSnapshot || parsed.versions || parsed.versionsByStyle) {
+              importedHistory = [parsed];
+              importedDraft = {
+                formData: parsed.formSnapshot || null,
+                outputStyle: parsed.outputStyle || 'bullet',
+                generatedByStyle: parsed.versionsByStyle || (parsed.versions ? {
+                  bullet: (parsed.outputStyle || 'bullet') === 'bullet' ? parsed.versions : null,
+                  paragraph: parsed.outputStyle === 'paragraph' ? parsed.versions : null
+                } : null),
+                activeTab: 'standard'
+              };
+            } else if (
+              typeof parsed.eventSummary === 'string' ||
+              typeof parsed.actions === 'string' ||
+              typeof parsed.method === 'string'
+            ) {
+              importedDraft = { formData: parsed };
+            } else {
+              setAlertMsg('這份 JSON 檔案不符合輔導紀錄備份格式，請選擇由本助手匯出的 .json 檔案喔！');
+              return;
+            }
+
+            const hasDraftData = Boolean(importedDraft?.formData);
+            const summaryParts = [];
+            if (importedHistory.length > 0) summaryParts.push(`${importedHistory.length} 筆歷史紀錄`);
+            if (hasDraftData) summaryParts.push('表單與生成內容');
+
+            setConfirmState({
+              title: '確定要匯入 JSON 備份嗎？',
+              message: `偵測到「${file.name}」內含${summaryParts.join('與')}。匯入後會自動合併歷史紀錄（不重複刪除原有紀錄），並載入檔案中的表單內容。`,
+              confirmText: '確定匯入',
+              onConfirm: () => {
+                if (importedHistory.length > 0) {
+                  setHistoryList((prev) => {
+                    const mergedMap = new Map();
+                    [...importedHistory, ...prev].forEach((item, idx) => {
+                      const key = item.id || `imported_${Date.now()}_${idx}`;
+                      if (!mergedMap.has(key)) {
+                        mergedMap.set(key, { ...item, id: key });
+                      }
+                    });
+                    return Array.from(mergedMap.values())
+                      .sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0))
+                      .slice(0, MAX_HISTORY_ITEMS);
+                  });
+                }
+
+                if (importedDraft) {
+                  if (importedDraft.formData && typeof importedDraft.formData === 'object') {
+                    setFormData({ ...createInitialForm(), ...importedDraft.formData });
+                  }
+                  if (importedDraft.outputStyle === 'bullet' || importedDraft.outputStyle === 'paragraph') {
+                    setOutputStyle(importedDraft.outputStyle);
+                  }
+                  if (importedDraft.generatedByStyle && typeof importedDraft.generatedByStyle === 'object') {
+                    setGeneratedByStyle({
+                      bullet: importedDraft.generatedByStyle.bullet || null,
+                      paragraph: importedDraft.generatedByStyle.paragraph || null
+                    });
+                  }
+                  if (['short', 'standard', 'detailed'].includes(importedDraft.activeTab)) {
+                    setActiveTab(importedDraft.activeTab);
+                  }
+                }
+
+                setConfirmState(null);
+                setShowHistory(false);
+                showToast(`已成功匯入 ${summaryParts.join('與')} 🎉`);
+              }
+            });
+          } catch {
+            setAlertMsg('無法解析這份 JSON 檔案，請確認檔案未損毀且為有效的 JSON 格式。');
+          }
+        };
+        reader.onerror = () => setAlertMsg('讀取 JSON 檔案時發生錯誤，請重新選擇。');
+        reader.readAsText(file, 'UTF-8');
+      };
+
       const filledCount = [
         formData.dateTime,
         formData.sources.length > 0,
@@ -1865,6 +2053,13 @@ ${chatExcerpt}
 
                 {/* 右側工具列 */}
                 <div className="flex flex-wrap items-center justify-center md:justify-end gap-2.5">
+                  <input
+                    ref={jsonFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleImportJsonFile}
+                    className="hidden"
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -1895,6 +2090,24 @@ ${chatExcerpt}
                         {historyList.length}
                       </span>
                     )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-800 border-2 border-sky-200 border-b-4 text-sm sm:text-base font-bold transition-all active:translate-y-0.5 active:border-b-2"
+                    title="將目前草稿與所有近期紀錄匯出為 JSON 備份檔（不含 API Key）"
+                  >
+                    <Download className="w-4 h-4 text-sky-600" />
+                    <span>匯出 JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => jsonFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-violet-50 hover:bg-violet-100 text-violet-800 border-2 border-violet-200 border-b-4 text-sm sm:text-base font-bold transition-all active:translate-y-0.5 active:border-b-2"
+                    title="從 JSON 備份檔還原表單並合併歷史紀錄"
+                  >
+                    <Upload className="w-4 h-4 text-violet-600" />
+                    <span>匯入 JSON</span>
                   </button>
                   <div className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-50 text-emerald-700 border-2 border-emerald-200/80 text-sm sm:text-base font-bold">
                     <ShieldCheck className="w-4 h-4 text-emerald-500 flex-shrink-0" />
@@ -2875,11 +3088,30 @@ ${chatExcerpt}
                     <span className="text-2xl">🗂️</span>
                     <div>
                       <h3 className="font-bold text-[#5A4640] text-xl">近期生成紀錄</h3>
-                      <p className="text-sm text-[#8A736A]">僅暫存於您的本機瀏覽器中（最多 15 筆）</p>
+                      <p className="text-sm text-[#8A736A]">暫存於本機（最多 {MAX_HISTORY_ITEMS} 筆，可 JSON 備份）</p>
                     </div>
                   </div>
                   <button type="button" onClick={() => setShowHistory(false)} className="p-2 rounded-full bg-white hover:bg-pink-50 text-[#8A736A] border border-pink-100">
                     <X className="w-5 h-5" />
+                  </button>
+                </div>
+                {/* 抽屜內 JSON 備份／還原工具列 */}
+                <div className="px-5 py-3 bg-white/90 border-b border-pink-100 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="py-2 px-3 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-800 border-2 border-sky-200 text-sm font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                  >
+                    <Download className="w-4 h-4 text-sky-600" />
+                    <span>匯出全部 JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => jsonFileInputRef.current?.click()}
+                    className="py-2 px-3 rounded-full bg-violet-50 hover:bg-violet-100 text-violet-800 border-2 border-violet-200 text-sm font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                  >
+                    <Upload className="w-4 h-4 text-violet-600" />
+                    <span>匯入 JSON 備份</span>
                   </button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-5 space-y-3 custom-scrollbar">
@@ -2887,7 +3119,7 @@ ${chatExcerpt}
                     <div className="h-full flex flex-col items-center justify-center text-center text-[#9A857C] space-y-3 py-12">
                       <span className="text-4xl">🧸</span>
                       <p className="text-base font-bold text-[#5A4640]">目前還沒有生成紀錄喔</p>
-                      <p className="text-sm">生成後的輔導紀錄會自動為您收在這裡，方便隨時回顧複製。</p>
+                      <p className="text-sm">生成後的輔導紀錄會自動為您收在這裡，或點上方「匯入 JSON 備份」還原舊資料。</p>
                     </div>
                   ) : (
                     historyList.map((item) => (
@@ -2900,13 +3132,24 @@ ${chatExcerpt}
                           <span className="text-sm font-bold text-rose-600 bg-pink-50 px-3 py-0.5 rounded-full">
                             {item.createdAt} ・ {item.period}
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => deleteHistoryItem(item.id, e)}
-                            className="p-1.5 rounded-full text-stone-300 hover:text-rose-500 hover:bg-rose-50"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => handleExportSingleHistoryJson(item, e)}
+                              className="p-1.5 rounded-full text-sky-400 hover:text-sky-600 hover:bg-sky-50"
+                              title="單獨匯出此筆紀錄為 JSON"
+                            >
+                              <Download className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => deleteHistoryItem(item.id, e)}
+                              className="p-1.5 rounded-full text-stone-300 hover:text-rose-500 hover:bg-rose-50"
+                              title="刪除此筆紀錄"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                         <p className="text-base font-bold text-[#5A4640] line-clamp-2 mb-2">{item.summaryTitle || '（無摘要）'}</p>
                         <div className="flex items-center justify-between text-sm text-[#9A857C]">
