@@ -198,7 +198,7 @@
     );
     const Wand2 = ({ className }) => (
       <SvgIcon className={className}>
-        <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+        <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.21 1.21 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
         <path d="m14 7 3 3" /><path d="M5 6v4" /><path d="M19 14v4" /><path d="M10 2v2" /><path d="M7 8H3" /><path d="M21 16h-4" /><path d="M11 3H9" />
       </SvgIcon>
     );
@@ -370,15 +370,231 @@
     };
 
     // =========================================================================
-    // 靜態選項、快選詞彙、情境範本與 LINE 測試範本
+    // 輔助函式：解析 CSV 對話紀錄（支援引號逗號、跨行儲存格、UTF-8／Big5 自動偵測）
+    // =========================================================================
+    const decodeTextBufferWithFallback = (arrayBuffer) => {
+      try {
+        const utf8Text = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+        if (utf8Text.includes('\uFFFD')) {
+          try {
+            const big5Text = new TextDecoder('big5', { fatal: false }).decode(arrayBuffer);
+            const utf8BadCount = (utf8Text.match(/\uFFFD/g) || []).length;
+            const big5BadCount = (big5Text.match(/\uFFFD/g) || []).length;
+            if (big5BadCount < utf8BadCount) {
+              return { text: big5Text, encoding: 'Big5' };
+            }
+          } catch {}
+        }
+        return { text: utf8Text, encoding: 'UTF-8' };
+      } catch {
+        return { text: '', encoding: 'UTF-8' };
+      }
+    };
+
+    const parseCsvRows = (rawText) => {
+      const rows = [];
+      let currentRow = [];
+      let currentCell = '';
+      let inQuotes = false;
+      const clean = (rawText || '').replace(/^\uFEFF/, '');
+
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        const next = clean[i + 1];
+
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            currentCell += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            currentCell += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ',') {
+            currentRow.push(currentCell.trim());
+            currentCell = '';
+          } else if (ch === '\r' && next === '\n') {
+            currentRow.push(currentCell.trim());
+            if (currentRow.some((cell) => cell !== '')) rows.push(currentRow);
+            currentRow = [];
+            currentCell = '';
+            i++;
+          } else if (ch === '\n' || ch === '\r') {
+            currentRow.push(currentCell.trim());
+            if (currentRow.some((cell) => cell !== '')) rows.push(currentRow);
+            currentRow = [];
+            currentCell = '';
+          } else {
+            currentCell += ch;
+          }
+        }
+      }
+
+      if (currentCell !== '' || currentRow.length > 0) {
+        currentRow.push(currentCell.trim());
+        if (currentRow.some((cell) => cell !== '')) rows.push(currentRow);
+      }
+      return rows;
+    };
+
+    const normalizeCsvDateString = (rawDate) => {
+      if (!rawDate) return '';
+      const match = rawDate.match(/(\d{4})\s*[\/.\-年]\s*(\d{1,2})\s*[\/.\-月]\s*(\d{1,2})/);
+      if (!match) return '';
+      const y = match[1];
+      const m = String(parseInt(match[2], 10)).padStart(2, '0');
+      const d = String(parseInt(match[3], 10)).padStart(2, '0');
+      return `${y}/${m}/${d}`;
+    };
+
+    const extractCsvTimeString = (rawVal) => {
+      if (!rawVal) return '';
+      const match = rawVal.match(/(上午|下午|AM|PM)?\s*(\d{1,2}:\d{2})(?::\d{2})?\s*(AM|PM)?/i);
+      if (!match) return '';
+      return [match[1], match[2], match[3]].filter(Boolean).join(' ').trim();
+    };
+
+    const parseCsvToLineText = (rawCsvText) => {
+      const rows = parseCsvRows(rawCsvText);
+      if (rows.length === 0) return { text: '', rowCount: 0 };
+
+      const headerKeywordRegex = /(日期|時間|時刻|發送|傳送|發話|說話|姓名|對象|稱呼|訊息|內容|對話|文字|date|time|timestamp|sender|author|user|name|from|message|content|text|body)/i;
+      const firstRow = rows[0];
+      const firstRowHasDateValue = firstRow.some((cell) => /\d{4}\s*[\/.\-年]\s*\d{1,2}\s*[\/.\-月]\s*\d{1,2}/.test(cell));
+      const hasHeader = !firstRowHasDateValue && firstRow.some((cell) => headerKeywordRegex.test(cell));
+
+      let dateTimeCol = -1;
+      let dateCol = -1;
+      let timeCol = -1;
+      let senderCol = -1;
+      let msgCol = -1;
+
+      if (hasHeader) {
+        firstRow.forEach((col, idx) => {
+          const h = col.trim().toLowerCase();
+          if (dateTimeCol === -1 && /(日期時間|時間戳|datetime|timestamp)/i.test(h)) {
+            dateTimeCol = idx;
+          } else if (dateCol === -1 && /(日期|date)/i.test(h) && !/(時間|時刻|time)/i.test(h)) {
+            dateCol = idx;
+          } else if (timeCol === -1 && /(時間|時刻|time)/i.test(h) && !/(日期|date)/i.test(h)) {
+            timeCol = idx;
+          } else if (senderCol === -1 && /(傳送者|發送者|發話者|說話者|姓名|對象|稱呼|sender|author|user|name|from)/i.test(h)) {
+            senderCol = idx;
+          } else if (msgCol === -1 && /(訊息|內容|對話|文字|message|content|text|body)/i.test(h)) {
+            msgCol = idx;
+          }
+        });
+      }
+
+      const dataRows = hasHeader ? rows.slice(1) : rows;
+      if (dataRows.length === 0) return { text: '', rowCount: 0 };
+
+      const sampleRows = dataRows.slice(0, 5);
+      const colCount = Math.max(...sampleRows.map((r) => r.length));
+      if (dateTimeCol === -1 && dateCol === -1) {
+        for (let c = 0; c < colCount; c++) {
+          const cells = sampleRows.map((r) => r[c] || '').filter(Boolean);
+          if (cells.length === 0) continue;
+          if (cells.some((v) => /\d{4}\s*[\/.\-年]\s*\d{1,2}\s*[\/.\-月]\s*\d{1,2}[日\sT]+.*\d{1,2}:\d{2}/.test(v))) {
+            dateTimeCol = c;
+            break;
+          }
+          if (cells.some((v) => /^\d{4}\s*[\/.\-年]\s*\d{1,2}\s*[\/.\-月]\s*\d{1,2}/.test(v))) {
+            dateCol = c;
+          } else if (timeCol === -1 && cells.some((v) => /^(上午|下午|AM|PM)?\s*\d{1,2}:\d{2}/i.test(v))) {
+            timeCol = c;
+          }
+        }
+      }
+
+      const usedCols = new Set([dateTimeCol, dateCol, timeCol, senderCol, msgCol].filter((i) => i >= 0));
+      const remainingCols = [];
+      for (let c = 0; c < colCount; c++) {
+        if (!usedCols.has(c)) remainingCols.push(c);
+      }
+
+      if (senderCol === -1 && msgCol === -1) {
+        if (remainingCols.length >= 2) {
+          senderCol = remainingCols[0];
+          msgCol = remainingCols[1];
+        } else if (remainingCols.length === 1) {
+          msgCol = remainingCols[0];
+        }
+      } else if (msgCol === -1 && remainingCols.length >= 1) {
+        msgCol = remainingCols[0];
+      } else if (senderCol === -1 && remainingCols.length >= 1 && (dateCol >= 0 || dateTimeCol >= 0)) {
+        senderCol = remainingCols[0];
+      }
+
+      const hasStructuredCols = dateTimeCol >= 0 || dateCol >= 0 || msgCol >= 0;
+      if (!hasStructuredCols) {
+        const plainLines = rows.map((r) => r.filter(Boolean).join('\t')).filter(Boolean);
+        return { text: plainLines.join('\n'), rowCount: plainLines.length };
+      }
+
+      const outputLines = [];
+      let lastDate = '';
+      let validCount = 0;
+
+      for (const row of dataRows) {
+        let dateStr = '';
+        let timeStr = '';
+
+        if (dateTimeCol >= 0 && row[dateTimeCol]) {
+          dateStr = normalizeCsvDateString(row[dateTimeCol]);
+          timeStr = extractCsvTimeString(row[dateTimeCol]);
+        }
+        if (!dateStr && dateCol >= 0 && row[dateCol]) {
+          dateStr = normalizeCsvDateString(row[dateCol]);
+        }
+        if (!timeStr && timeCol >= 0 && row[timeCol]) {
+          timeStr = extractCsvTimeString(row[timeCol]) || row[timeCol];
+        }
+
+        const sender = senderCol >= 0 ? (row[senderCol] || '').replace(/\s+/g, ' ').trim() : '';
+        const message = msgCol >= 0 ? (row[msgCol] || '').replace(/\r?\n/g, ' ').trim() : '';
+
+        const mappedSet = new Set([dateTimeCol, dateCol, timeCol, senderCol, msgCol].filter((i) => i >= 0));
+        const extraCells = row
+          .map((val, idx) => (!mappedSet.has(idx) && val ? val.replace(/\r?\n/g, ' ').trim() : ''))
+          .filter(Boolean);
+        const fullMessage = [message, ...extraCells].filter(Boolean).join(' ');
+
+        if (!sender && !fullMessage) continue;
+
+        if (dateStr && dateStr !== lastDate) {
+          if (outputLines.length > 0) outputLines.push('');
+          outputLines.push(dateStr);
+          lastDate = dateStr;
+        }
+
+        const lineParts = [timeStr, sender, fullMessage].filter(Boolean);
+        if (lineParts.length > 0) {
+          outputLines.push(lineParts.join('\t'));
+          validCount++;
+        }
+      }
+
+      return { text: outputLines.join('\n').trim(), rowCount: validCount };
+    };
+
+    // =========================================================================
+    // 靜態設定資料：選項、快選詞彙、常見情境範本、溫暖打氣語錄
     // =========================================================================
     const PERIOD_OPTIONS = [
       '早自習', '第一節', '第二節', '第三節', '第四節',
       '午休', '第五節', '第六節', '第七節', '第八節',
       '下課時間', '放學時間', '課後班時間'
     ];
+
     const METHOD_OPTIONS = ['校內會談', '電話訪談', '家庭訪問', '班級觀察', '聯絡簿／通訊軟體', '其他'];
+
     const TARGET_OPTIONS = ['學生', '家長', '任課教師', '相關人員'];
+
     const SOURCE_OPTIONS = [
       { id: 'student', label: '學生自述' },
       { id: 'teacher', label: '教師直接觀察' },
@@ -388,17 +604,31 @@
 
     const QUICK_CHIPS = {
       eventSummary: [
-        '上學遲到', '課堂精神不濟／趴睡', '與同學口角／肢體衝突', '情緒低落／落淚',
-        '作業缺交情形頻繁', '身體不適／有明顯外傷', '課堂專注力不足', '家長來電反映在校適應'
+        '上學遲到',
+        '課堂精神不濟／趴睡',
+        '與同學口角／肢體衝突',
+        '情緒低落／落淚',
+        '作業缺交情形頻繁',
+        '身體不適／有明顯外傷',
+        '課堂專注力不足',
+        '家長來電反映在校適應'
       ],
       actions: [
-        '個別會談並同理情緒', '釐清事件經過與雙方說法', '引導雙方溝通協調並達成共識',
-        '提醒作息調整與時間管理', '與個案共同約定可行改善目標', '電話聯繫家長說明在校情形',
-        '請保健室協助傷口處理', '知會輔導室與學務處評估協助'
+        '個別會談並同理情緒',
+        '釐清事件經過與雙方說法',
+        '引導雙方溝通協調並達成共識',
+        '提醒作息調整與時間管理',
+        '與個案共同約定可行改善目標',
+        '電話聯繫家長說明在校情形',
+        '請保健室協助傷口處理',
+        '知會輔導室與學務處評估協助'
       ],
       response: [
-        '個案情緒已逐漸平復', '個案能理解並願意嘗試改善', '雙方皆接受協調處理方式',
-        '家長表示了解並願意在家配合', '家長感謝導師的關心與即時聯繫'
+        '個案情緒已逐漸平復',
+        '個案能理解並願意嘗試改善',
+        '雙方皆接受協調處理方式',
+        '家長表示了解並願意在家配合',
+        '家長感謝導師的關心與即時聯繫'
       ]
     };
 
@@ -502,7 +732,7 @@
     const HISTORY_STORAGE_KEY = 'counseling_helper_history_v2';
     const API_KEY_STORAGE_KEY = 'counseling_helper_gemini_api_key';
     const API_MODEL_STORAGE_KEY = 'counseling_helper_gemini_model';
-    const APP_VERSION = 'v2.4';
+    const APP_VERSION = 'v2.6';
     const MAX_HISTORY_ITEMS = 50;
 
     // 目前支援免費層且穩定的預設模型清單（依序自動備援切換）
@@ -572,41 +802,67 @@
       }
     };
 
+    // 建構並安全標準化表單資料（避免舊紀錄或匯入 JSON 缺漏欄位導致錯誤）
+    const createDefaultFormData = () => {
+      const now = new Date();
+      return {
+        dateTime: getLocalDateTimeString(now),
+        period: guessSchoolPeriod(now),
+        method: '校內會談',
+        target: '學生',
+        targetOther: '',
+        studentAlias: '',
+        eventSummary: '',
+        sources: ['teacher'],
+        sourceOther: '',
+        actions: '',
+        response: '',
+        needsFollowUp: 'no',
+        followUpNote: ''
+      };
+    };
+
+    const normalizeFormData = (raw) => {
+      const defaults = createDefaultFormData();
+      if (!raw || typeof raw !== 'object') return defaults;
+      const safeStr = (val, fallback = '') => (typeof val === 'string' ? val : fallback);
+      const validSources = Array.isArray(raw.sources)
+        ? raw.sources.filter((s) => ['student', 'teacher', 'parent', 'other'].includes(s))
+        : defaults.sources;
+      return {
+        dateTime: safeStr(raw.dateTime, defaults.dateTime),
+        period: safeStr(raw.period, defaults.period),
+        method: safeStr(raw.method, defaults.method),
+        target: safeStr(raw.target, defaults.target),
+        targetOther: safeStr(raw.targetOther, ''),
+        studentAlias: safeStr(raw.studentAlias, ''),
+        eventSummary: safeStr(raw.eventSummary, ''),
+        sources: validSources,
+        sourceOther: safeStr(raw.sourceOther, ''),
+        actions: safeStr(raw.actions, ''),
+        response: safeStr(raw.response, ''),
+        needsFollowUp: raw.needsFollowUp === 'yes' ? 'yes' : 'no',
+        followUpNote: safeStr(raw.followUpNote, '')
+      };
+    };
+
     // =========================================================================
     // 主應用程式元件
     // =========================================================================
     const CounselingRecordHelper = () => {
-      const createInitialForm = () => {
-        const now = new Date();
-        return {
-          dateTime: getLocalDateTimeString(now),
-          period: guessSchoolPeriod(now),
-          method: '校內會談',
-          target: '學生',
-          targetOther: '',
-          studentAlias: '',
-          eventSummary: '',
-          sources: ['teacher'],
-          sourceOther: '',
-          actions: '',
-          response: '',
-          needsFollowUp: 'no',
-          followUpNote: ''
-        };
-      };
-
       const [formData, setFormData] = useState(() => {
         try {
           const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
-          if (saved) return { ...createInitialForm(), ...JSON.parse(saved) };
+          if (saved) return normalizeFormData(JSON.parse(saved));
         } catch {}
-        return createInitialForm();
+        return createDefaultFormData();
       });
 
       const [historyList, setHistoryList] = useState(() => {
         try {
           const saved = localStorage.getItem(HISTORY_STORAGE_KEY);
-          return saved ? JSON.parse(saved) : [];
+          const parsed = saved ? JSON.parse(saved) : [];
+          return Array.isArray(parsed) ? parsed.filter((item) => item && typeof item === 'object') : [];
         } catch {
           return [];
         }
@@ -631,7 +887,7 @@
       const [activeModelName, setActiveModelName] = useState('');
       const [discoveredModels, setDiscoveredModels] = useState([]);
       const [isTestingApi, setIsTestingApi] = useState(false);
-      const [apiTestResult, setApiTestResult] = useState(null); // { ok: boolean, message: string, detail?: string }
+      const [apiTestResult, setApiTestResult] = useState(null);
       const [showApiModal, setShowApiModal] = useState(false);
 
       const [outputStyle, setOutputStyle] = useState('bullet');
@@ -666,6 +922,7 @@
       const resultSectionRef = useRef(null);
       const lineFileInputRef = useRef(null);
       const jsonFileInputRef = useRef(null);
+      const toastTimerRef = useRef(null);
       const generatedVersions = generatedByStyle[outputStyle];
 
       useEffect(() => {
@@ -673,6 +930,7 @@
         if (SR) setSpeechSupported(true);
         return () => {
           try { recognitionRef.current?.stop(); } catch {}
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         };
       }, []);
 
@@ -686,11 +944,15 @@
 
       const showToast = (msg) => {
         setToastMsg(msg);
-        setTimeout(() => setToastMsg((prev) => (prev === msg ? '' : prev)), 2600);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => {
+          setToastMsg('');
+          toastTimerRef.current = null;
+        }, 2800);
       };
 
       const handleSaveApiKey = () => {
-        const trimmed = apiKeyDraft.trim();
+        const trimmed = cleanApiKey(apiKeyDraft);
         setApiKey(trimmed);
         setSelectedModel(modelDraft);
         try {
@@ -816,14 +1078,19 @@
             errMsg = errJson?.error?.message || '';
             errStatus = errJson?.error?.status || '';
           } catch {}
+          const isExplicitKeyError =
+            res.status === 400 ||
+            res.status === 401 ||
+            /API_KEY_INVALID|API key not valid|API key expired|invalid api key/i.test(`${errStatus} ${errMsg}`);
           const err = new Error(errMsg || `HTTP_${res.status}`);
           err.httpStatus = res.status;
           err.apiStatus = errStatus;
           err.detail = errMsg || `HTTP ${res.status}`;
-          err.code =
-            res.status === 400 || res.status === 401 || res.status === 403
-              ? 'INVALID_API_KEY'
-              : 'LIST_FAILED';
+          err.code = isExplicitKeyError
+            ? 'INVALID_API_KEY'
+            : res.status === 403
+            ? 'FORBIDDEN'
+            : 'LIST_FAILED';
           throw err;
         }
 
@@ -984,10 +1251,14 @@
         }
 
         const preferred = overrideModel !== null ? overrideModel : selectedModel;
-        const candidateModels =
-          preferred && preferred !== 'auto'
-            ? [preferred, ...DEFAULT_FALLBACK_MODELS.filter((m) => m !== preferred)]
-            : [...DEFAULT_FALLBACK_MODELS];
+        let candidateModels;
+        if (preferred && preferred !== 'auto') {
+          candidateModels = [preferred, ...DEFAULT_FALLBACK_MODELS.filter((m) => m !== preferred)];
+        } else if (activeModelName) {
+          candidateModels = [activeModelName, ...DEFAULT_FALLBACK_MODELS.filter((m) => m !== activeModelName)];
+        } else {
+          candidateModels = [...DEFAULT_FALLBACK_MODELS];
+        }
 
         let lastError = null;
         const triedModels = new Set();
@@ -1005,7 +1276,6 @@
               setActiveModelName(modelName);
               return parsed;
             } catch (err) {
-              // 若為 JSON 模式且因 schema 或解析失敗，立即用寬鬆 JSON 模式再試一次該模型
               if (isJson && (err.code === 'BAD_REQUEST' || err.code === 'JSON_PARSE_ERROR')) {
                 try {
                   const relaxedPayload = buildModelPayload(modelName, promptText, true, systemInstructionText, customSchema, false);
@@ -1036,7 +1306,6 @@
         const firstPass = await tryModelList(candidateModels);
         if (firstPass !== null) return firstPass;
 
-        // 備援清單皆失敗時，向 Google 即時查詢此金鑰真正開放的模型清單再嘗試
         try {
           const discovered = await discoverAvailableModels(effectiveKey);
           const extraModels = discovered.filter((m) => !triedModels.has(m)).slice(0, 4);
@@ -1067,14 +1336,12 @@
         setIsTestingApi(true);
         setApiTestResult(null);
         try {
-          // 步驟 1：先向 Google 驗證金鑰並取得這把金鑰真實可用的模型清單
           const liveModels = await discoverAvailableModels(testKey);
           const targetModel =
             modelDraft !== 'auto'
               ? modelDraft
               : liveModels[0] || DEFAULT_FALLBACK_MODELS[0];
 
-          // 步驟 2：實際呼叫 generateContent 測試生成是否暢通
           await callGeminiAPI('請只回覆兩個字：正常', false, '', null, testKey, targetModel);
 
           setApiTestResult({
@@ -1103,7 +1370,7 @@
 
       const constructMainPrompt = (style = outputStyle) => {
         const sourcesText =
-          formData.sources
+          (Array.isArray(formData.sources) ? formData.sources : [])
             .map((s) => {
               if (s === 'student') return '學生自述';
               if (s === 'teacher') return '教師直接觀察';
@@ -1120,8 +1387,9 @@
             ? `${formData.target}（${formData.targetOther}）`
             : formData.target;
 
-        const aliasHint = formData.studentAlias.trim()
-          ? `教師指定學生稱呼為「${formData.studentAlias.trim()}」，請統一使用此稱呼。`
+        const aliasText = (formData.studentAlias || '').trim();
+        const aliasHint = aliasText
+          ? `教師指定學生稱呼為「${aliasText}」，請統一使用此稱呼。`
           : '若原始資料中已使用特定稱謂（如「陳生」、「林生」等），請直接沿用該稱謂；若未指定，則統一以「O生」稱呼。';
 
         const formatRules =
@@ -1176,15 +1444,16 @@ ${formatRules}
         let promptText = '';
         if (inputMode === 'line' && lineRawText.trim()) {
           const chatExcerpt = getFilteredLineChatText();
-          const aliasRule = formData.studentAlias.trim()
-            ? `學生稱呼統一使用「${formData.studentAlias.trim()}」。`
+          const aliasText = (formData.studentAlias || '').trim();
+          const aliasRule = aliasText
+            ? `學生稱呼統一使用「${aliasText}」。`
             : '請自動將學生真實姓名去識別化為「O生」。';
           const styleDesc = outputStyle === 'paragraph'
             ? '請採「完整流暢的段落敘述式」撰寫，不要使用【標題】中括號或項目符號。'
             : '請依【會談時間與方式】【會談對象】【事件概述】【資訊來源】【處理與輔導策略】【學生／家長回應】【後續追蹤與建議】七大標題獨立換行呈現，不要使用「-」或「*」符號。';
           promptText = `你是一位台灣國小／國中輔導紀錄撰寫專家。\n請閱讀以下 LINE 對話紀錄，去除寒暄與貼圖，將重點整理成「簡短版、標準版、詳細版」三種正式、客觀、合規的輔導紀錄。\n\n【撰寫規範】：\n1. 第三人稱、避免使用「我」，教師稱「導師」。\n2. ${aliasRule}\n3. 用語客觀、中性、正向，不加入臆測，清楚標註資訊來源。\n4. ${styleDesc}\n${lineExtraNote.trim() ? `\n【補充說明】：${lineExtraNote.trim()}\n` : ''}\n【LINE 對話紀錄】：\n${chatExcerpt}`;
         } else {
-          if (!formData.eventSummary.trim() && !formData.actions.trim()) {
+          if (!(formData.eventSummary || '').trim() && !(formData.actions || '').trim()) {
             setAlertMsg('請至少填寫「發生了什麼事？」或「我的處理方式」（或先貼上 LINE 對話），再複製指令喔！');
             return;
           }
@@ -1225,7 +1494,7 @@ ${formatRules}
       };
 
       const handleSuggestActions = async () => {
-        if (!formData.eventSummary.trim()) {
+        if (!(formData.eventSummary || '').trim()) {
           setAlertMsg('請先在「③ 發生了什麼事？」簡單寫下經過，小助手才能為您思考合適的處理策略喔！');
           return;
         }
@@ -1236,7 +1505,7 @@ ${formatRules}
           const cleaned = result.replace(/^[-*•\d.\s]+/gm, '').trim();
           setFormData((prev) => ({
             ...prev,
-            actions: prev.actions.trim() ? `${prev.actions.trim()}\n${cleaned}` : cleaned
+            actions: (prev.actions || '').trim() ? `${prev.actions.trim()}\n${cleaned}` : cleaned
           }));
           showToast('已為您加入 AI 處理策略建議 💡');
         } catch (err) {
@@ -1247,7 +1516,7 @@ ${formatRules}
       };
 
       const handleSuggestFollowUp = async () => {
-        if (!formData.eventSummary.trim() && !formData.actions.trim()) {
+        if (!(formData.eventSummary || '').trim() && !(formData.actions || '').trim()) {
           setAlertMsg('請先填寫「事件簡述」或「處理方式」，小助手才能為您建議追蹤重點喔！');
           return;
         }
@@ -1266,7 +1535,7 @@ ${formatRules}
       };
 
       const handleGenerate = async () => {
-        if (!formData.eventSummary.trim() && !formData.actions.trim()) {
+        if (!(formData.eventSummary || '').trim() && !(formData.actions || '').trim()) {
           setAlertMsg('請至少填寫「③ 發生了什麼事？」或「④ 我的處理方式」，再讓小助手為您撰寫紀錄喔！');
           return;
         }
@@ -1292,13 +1561,14 @@ ${formatRules}
             });
             setActiveTab('standard');
 
+            const summaryBase = formData.eventSummary || formData.actions || '';
             const newEntry = {
               id: Date.now(),
               createdAt: formatDisplayDate(formData.dateTime) || formatDisplayDate(getLocalDateTimeString()),
               period: formData.period,
               method: formData.method,
               outputStyle: targetStyle,
-              summaryTitle: (formData.eventSummary || formData.actions).slice(0, 26) + ((formData.eventSummary || formData.actions).length > 26 ? '…' : ''),
+              summaryTitle: summaryBase.slice(0, 26) + (summaryBase.length > 26 ? '…' : ''),
               formSnapshot: { ...formData },
               versions: cleanedVersions,
               versionsByStyle: {
@@ -1323,11 +1593,15 @@ ${formatRules}
       };
 
       // =======================================================================
-      // LINE 紀錄讀取、日期篩選、測試範本與轉換
+      // LINE 紀錄讀取（.txt / .csv）、日期篩選、測試範本與轉換
       // =======================================================================
-      const processLineRawContent = (text, fileName = '') => {
+      const processLineRawContent = (text, fileName = '', silentToast = false) => {
         setLineRawText(text);
-        if (fileName) setLineFileName(fileName);
+        if (fileName) {
+          setLineFileName(fileName);
+        } else if (!text || !text.trim()) {
+          setLineFileName('');
+        }
         const { dates, sectionsByDate } = parseLineChatByDates(text);
         setLineDates(dates);
         setLineSectionsByDate(sectionsByDate);
@@ -1335,31 +1609,58 @@ ${formatRules}
         if (dates.length > 0) {
           const defaultSelected = dates.slice(-3);
           setSelectedLineDates(defaultSelected);
-          if (fileName) showToast(`已讀取「${fileName}」，偵測到 ${dates.length} 個日期，預設選取最近 ${defaultSelected.length} 天 💬`);
+          if (fileName && !silentToast) {
+            showToast(`已讀取「${fileName}」，偵測到 ${dates.length} 個日期，預設選取最近 ${defaultSelected.length} 天 💬`);
+          }
         } else {
           setSelectedLineDates([]);
-          if (fileName) showToast(`已成功讀取「${fileName}」💬`);
+          if (fileName && !silentToast) {
+            showToast(`已成功讀取「${fileName}」💬`);
+          }
         }
+        return dates.length;
       };
 
       const handleLineFileUpload = (file) => {
         if (!file) return;
-        const isTxt = file.name.toLowerCase().endsWith('.txt') || file.type === 'text/plain';
-        if (!isTxt) {
-          setAlertMsg('請上傳 LINE 匯出的 .txt 純文字紀錄檔喔！（在 LINE 聊天室設定中選擇「傳送聊天紀錄」即可匯出 .txt 檔）');
+        const lowerName = file.name.toLowerCase();
+        const isCsv = lowerName.endsWith('.csv') || file.type === 'text/csv' || file.type === 'application/vnd.ms-excel';
+        const isTxt = lowerName.endsWith('.txt') || file.type === 'text/plain';
+        if (!isTxt && !isCsv) {
+          setAlertMsg('請上傳 LINE 匯出的 .txt 純文字檔，或 .csv 對話表格檔喔！');
           return;
         }
         const reader = new FileReader();
         reader.onload = (event) => {
-          const content = event.target?.result;
-          if (typeof content === 'string' && content.trim()) {
-            processLineRawContent(content, file.name);
-          } else {
+          const buffer = event.target?.result;
+          if (!(buffer instanceof ArrayBuffer)) {
+            setAlertMsg('讀取檔案時發生格式異常，請重新選擇檔案。');
+            return;
+          }
+          const { text: decodedText, encoding } = decodeTextBufferWithFallback(buffer);
+          if (!decodedText || !decodedText.trim()) {
             setAlertMsg('讀取到的檔案內容是空的，請確認是否選擇了正確的 LINE 紀錄檔。');
+            return;
+          }
+
+          if (isCsv) {
+            const { text: formattedText, rowCount } = parseCsvToLineText(decodedText);
+            if (!formattedText) {
+              setAlertMsg('CSV 檔案中沒有可讀取的對話內容，請確認表格欄位是否正確喔！');
+              return;
+            }
+            const dateCount = processLineRawContent(formattedText, file.name, true);
+            showToast(
+              dateCount > 0
+                ? `已解析 CSV「${file.name}」（${rowCount} 筆・${dateCount} 天・${encoding}）📊`
+                : `已解析 CSV「${file.name}」（共 ${rowCount} 筆・${encoding} 編碼）📊`
+            );
+          } else {
+            processLineRawContent(decodedText, file.name, false);
           }
         };
         reader.onerror = () => setAlertMsg('讀取檔案時發生錯誤，請重新選擇或改用複製貼上方式。');
-        reader.readAsText(file, 'UTF-8');
+        reader.readAsArrayBuffer(file);
       };
 
       const handleLineFileInputChange = (e) => {
@@ -1405,7 +1706,7 @@ ${formatRules}
       };
 
       const applyLineTemplate = (sample) => {
-        processLineRawContent(sample.content, sample.fileName);
+        processLineRawContent(sample.content, sample.fileName, true);
         setLineExtraNote(sample.extraNote || '');
         showToast(`已載入「${sample.label}」，可直接點選下方轉換按鈕測試 💬`);
       };
@@ -1423,9 +1724,44 @@ ${formatRules}
         showToast('已下載 LINE 範例 .txt 檔，可直接拖曳上傳試玩喔 📥');
       };
 
+      const downloadLineSampleCsv = (sample = LINE_SAMPLE_TEMPLATES[0]) => {
+        const escapeCsvCell = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
+        const csvLines = ['日期,時間,傳送者,訊息內容'];
+        let currentDate = '';
+
+        sample.content.split('\n').forEach((line) => {
+          const trimmed = line.trim();
+          const dateMatch = trimmed.match(/^(\d{4}\/\d{1,2}\/\d{1,2})/);
+          if (dateMatch && !trimmed.includes('\t')) {
+            currentDate = dateMatch[1];
+            return;
+          }
+          const parts = line.split('\t');
+          if (parts.length >= 3 && currentDate) {
+            csvLines.push([
+              escapeCsvCell(currentDate),
+              escapeCsvCell(parts[0]),
+              escapeCsvCell(parts[1]),
+              escapeCsvCell(parts.slice(2).join(' '))
+            ].join(','));
+          }
+        });
+
+        const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = (sample.fileName || 'LINE_測試範例紀錄').replace(/\.txt$/i, '') + '.csv';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast('已下載 LINE 範例 .csv 檔，可直接拖曳上傳試玩喔 📊');
+      };
+
       const handleConvertLineToRecord = async (alsoGenerateRecords = true) => {
         if (!lineRawText.trim()) {
-          setAlertMsg('請先上傳 LINE 的 .txt 紀錄檔，或在下方貼上對話內容喔！');
+          setAlertMsg('請先上傳 LINE 的 .txt 或 .csv 紀錄檔，或在下方貼上對話內容喔！');
           return;
         }
         if (lineDates.length > 0 && selectedLineDates.length === 0) {
@@ -1441,8 +1777,9 @@ ${formatRules}
         setIsParsingLine(true);
         if (alsoGenerateRecords) setIsLoading(true);
 
-        const aliasRule = formData.studentAlias.trim()
-          ? `教師指定學生稱呼為「${formData.studentAlias.trim()}」，請統一使用此稱呼取代對話中的學生真實姓名或暱稱。`
+        const aliasText = (formData.studentAlias || '').trim();
+        const aliasRule = aliasText
+          ? `教師指定學生稱呼為「${aliasText}」，請統一使用此稱呼取代對話中的學生真實姓名或暱稱。`
           : '請務必去識別化：自動將對話中出現的學生真實姓名或綽號改為「O生」（若對話中已使用特定去識別稱謂如「陳生」則可沿用），家長稱呼改為「家長／案母／案父」，教師改稱「導師」。';
 
         const baseProperties = {
@@ -1542,13 +1879,14 @@ ${chatExcerpt}
             });
             setActiveTab('standard');
 
+            const summaryBase = updatedForm.eventSummary || updatedForm.actions || 'LINE 親師對話紀錄';
             const newEntry = {
               id: Date.now(),
               createdAt: formatDisplayDate(updatedForm.dateTime) || formatDisplayDate(getLocalDateTimeString()),
               period: updatedForm.period,
               method: 'LINE 紀錄轉換',
               outputStyle: targetStyle,
-              summaryTitle: (updatedForm.eventSummary || updatedForm.actions || 'LINE 親師對話紀錄').slice(0, 26) + ((updatedForm.eventSummary || '').length > 26 ? '…' : ''),
+              summaryTitle: summaryBase.slice(0, 26) + (summaryBase.length > 26 ? '…' : ''),
               formSnapshot: updatedForm,
               versions: cleanedVersions,
               versionsByStyle: {
@@ -1658,11 +1996,31 @@ ${chatExcerpt}
         }
       };
 
-      const copyToClipboard = (textToCopy = null, label = '已複製到剪貼簿，可直接貼上使用 💛') => {
-        const text = textToCopy ?? generatedVersions?.[activeTab];
+      // 現代 Clipboard API 優先，自動退回相容模式（確保 iOS／Android／桌機皆能複製）
+      const copyToClipboard = async (textToCopy = null, label = '已複製到剪貼簿，可直接貼上使用 💛') => {
+        const isMainResultCopy = textToCopy === null;
+        const text = isMainResultCopy ? generatedVersions?.[activeTab] : textToCopy;
         if (!text) return;
+
+        const markSuccess = () => {
+          if (isMainResultCopy) {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }
+          showToast(label);
+        };
+
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(text);
+            markSuccess();
+            return;
+          } catch {}
+        }
+
         const textArea = document.createElement('textarea');
         textArea.value = text;
+        textArea.setAttribute('readonly', '');
         textArea.style.position = 'fixed';
         textArea.style.left = '-9999px';
         textArea.style.top = '0';
@@ -1670,10 +2028,14 @@ ${chatExcerpt}
         textArea.focus();
         textArea.select();
         try {
+          textArea.setSelectionRange(0, text.length);
+        } catch {}
+
+        try {
           if (document.execCommand('copy')) {
-            setCopied(true);
-            showToast(label);
-            setTimeout(() => setCopied(false), 2000);
+            markSuccess();
+          } else {
+            setAlertMsg('瀏覽器限制自動複製，請直接在文字框中全選複製喔！');
           }
         } catch {
           setAlertMsg('無法自動複製，請直接在文字框中全選複製喔！');
@@ -1707,8 +2069,9 @@ ${chatExcerpt}
           setAlertMsg('瀏覽器阻擋了列印視窗，建議改用「下載 TXT」或「複製」功能喔！');
           return;
         }
-        const safeHtml = content
-          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        const escapeHtml = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const safeDate = escapeHtml(formatDisplayDate(formData.dateTime) || '未填寫');
+        const safeHtml = escapeHtml(content)
           .replace(/(【[^】]+】)/g, '<h3 style="color:#9a3412;margin:18px 0 6px;font-size:16px;">$1</h3>')
           .replace(/\n/g, '<br/>');
 
@@ -1730,7 +2093,7 @@ ${chatExcerpt}
             <body>
               <div class="header">
                 <h1 class="title">學生輔導與親師晤談紀錄</h1>
-                <div class="meta">建檔日期：${formatDisplayDate(formData.dateTime) || '未填寫'}</div>
+                <div class="meta">建檔日期：${safeDate}</div>
               </div>
               <div class="content">${safeHtml}</div>
               <div class="footer">
@@ -1750,7 +2113,7 @@ ${chatExcerpt}
           message: '目前表單中的資料與右側生成結果將會清除，讓您輕鬆開始新的一筆紀錄。',
           confirmText: '確定清空',
           onConfirm: () => {
-            setFormData(createInitialForm());
+            setFormData(createDefaultFormData());
             setGeneratedByStyle({ bullet: null, paragraph: null });
             setLineRawText('');
             setLineFileName('');
@@ -1765,18 +2128,20 @@ ${chatExcerpt}
       };
 
       const loadHistoryItem = (item) => {
-        if (item.formSnapshot) setFormData(item.formSnapshot);
-        const savedStyle = item.outputStyle || 'bullet';
-        if (item.versionsByStyle) {
+        if (item.formSnapshot) setFormData(normalizeFormData(item.formSnapshot));
+        const savedStyle = item.outputStyle === 'paragraph' ? 'paragraph' : 'bullet';
+        if (item.versionsByStyle && typeof item.versionsByStyle === 'object') {
           setGeneratedByStyle({
             bullet: item.versionsByStyle.bullet || null,
             paragraph: item.versionsByStyle.paragraph || null
           });
-        } else if (item.versions) {
+        } else if (item.versions && typeof item.versions === 'object') {
           setGeneratedByStyle({
             bullet: savedStyle === 'bullet' ? item.versions : null,
             paragraph: savedStyle === 'paragraph' ? item.versions : null
           });
+        } else {
+          setGeneratedByStyle({ bullet: null, paragraph: null });
         }
         setOutputStyle(savedStyle);
         setActiveTab('standard');
@@ -1828,7 +2193,6 @@ ${chatExcerpt}
         }
       };
 
-      // 匯出單筆歷史紀錄為 JSON
       const handleExportSingleHistoryJson = (item, e) => {
         e.stopPropagation();
         try {
@@ -1855,7 +2219,6 @@ ${chatExcerpt}
         }
       };
 
-      // 匯入 JSON 備份檔（支援完整備份、單筆紀錄或純表單格式）
       const handleImportJsonFile = (e) => {
         const file = e.target.files?.[0];
         e.target.value = '';
@@ -1875,7 +2238,6 @@ ${chatExcerpt}
               return;
             }
 
-            // 解析可匯入的歷史紀錄與草稿
             let importedHistory = [];
             let importedDraft = null;
 
@@ -1947,7 +2309,7 @@ ${chatExcerpt}
 
                 if (importedDraft) {
                   if (importedDraft.formData && typeof importedDraft.formData === 'object') {
-                    setFormData({ ...createInitialForm(), ...importedDraft.formData });
+                    setFormData(normalizeFormData(importedDraft.formData));
                   }
                   if (importedDraft.outputStyle === 'bullet' || importedDraft.outputStyle === 'paragraph') {
                     setOutputStyle(importedDraft.outputStyle);
@@ -1978,13 +2340,13 @@ ${chatExcerpt}
 
       const filledCount = [
         formData.dateTime,
-        formData.sources.length > 0,
-        formData.eventSummary.trim(),
-        formData.actions.trim(),
-        formData.response.trim() || formData.needsFollowUp === 'yes'
+        Array.isArray(formData.sources) && formData.sources.length > 0,
+        (formData.eventSummary || '').trim(),
+        (formData.actions || '').trim(),
+        (formData.response || '').trim() || formData.needsFollowUp === 'yes'
       ].filter(Boolean).length;
 
-      const currentCharCount = generatedVersions?.[activeTab]?.length || 0;
+      const currentCharCount = (generatedVersions?.[activeTab] || '').length;
 
       return (
         <div className="min-h-screen relative overflow-x-hidden kawaii-bg text-[#5A4640] font-cute text-base selection:bg-pink-200/80">
@@ -2076,7 +2438,7 @@ ${chatExcerpt}
                     title="設定您的本機 Gemini API Key（僅存於瀏覽器，不會上傳至 GitHub）"
                   >
                     <KeyRound className="w-4 h-4" />
-                    <span>{apiKey ? (activeModelName ? `API 已連線` : 'API 已設定') : '設定 API Key'}</span>
+                    <span>{apiKey ? (activeModelName ? 'API 已連線' : 'API 已設定') : '設定 API Key'}</span>
                   </button>
                   <button
                     type="button"
@@ -2132,7 +2494,7 @@ ${chatExcerpt}
                       </h2>
                       <p className="text-sm text-[#8A736A] font-medium mt-0.5">
                         {inputMode === 'line'
-                          ? '上傳 .txt 或貼上對話，自動去識別化轉換成正式紀錄'
+                          ? '上傳 .txt／.csv 或貼上對話，自動去識別化轉換成正式紀錄'
                           : `草稿會自動收好不怕不見，進度 ${filledCount}/5 ⭐`}
                       </p>
                     </div>
@@ -2179,21 +2541,31 @@ ${chatExcerpt}
 
                 {inputMode === 'line' ? (
                   <div className="p-5 sm:p-7 space-y-6">
-                    {/* LINE 測試範本 */}
+                    {/* 🧸 內建 LINE 測試範本快速體驗區 */}
                     <div className="rounded-3xl bg-gradient-to-r from-[#F0FDF4] via-[#FFFBEB] to-[#FFF1F2] border-2 border-dashed border-emerald-200 p-4 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm sm:text-base font-bold text-emerald-800 flex items-center gap-1.5">
                           <span>🧸</span>
                           <span>想先試試看？點一下帶入 LINE 測試範本：</span>
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => downloadLineSampleTxt(LINE_SAMPLE_TEMPLATES[0])}
-                          className="text-sm font-bold px-3.5 py-1.5 rounded-full bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 transition-all inline-flex items-center gap-1 active:scale-95"
-                        >
-                          <Download className="w-4 h-4" />
-                          <span>下載範例 .txt 檔</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => downloadLineSampleTxt(LINE_SAMPLE_TEMPLATES[0])}
+                            className="text-sm font-bold px-3.5 py-1.5 rounded-full bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 transition-all inline-flex items-center gap-1 active:scale-95"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>範例 .txt</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadLineSampleCsv(LINE_SAMPLE_TEMPLATES[0])}
+                            className="text-sm font-bold px-3.5 py-1.5 rounded-full bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 transition-all inline-flex items-center gap-1 active:scale-95"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>範例 .csv</span>
+                          </button>
+                        </div>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {LINE_SAMPLE_TEMPLATES.map((sample) => (
@@ -2209,15 +2581,16 @@ ${chatExcerpt}
                       </div>
                     </div>
 
+                    {/* 隱藏的檔案選擇器（支援 .txt 與 .csv） */}
                     <input
                       ref={lineFileInputRef}
                       type="file"
-                      accept=".txt,text/plain"
+                      accept=".txt,.csv,text/plain,text/csv,application/vnd.ms-excel"
                       onChange={handleLineFileInputChange}
                       className="hidden"
                     />
 
-                    {/* 檔案上傳區 */}
+                    {/* 檔案拖曳與點擊上傳區 */}
                     <div
                       onClick={() => lineFileInputRef.current?.click()}
                       onDragOver={(e) => { e.preventDefault(); setIsDraggingFile(true); }}
@@ -2233,18 +2606,18 @@ ${chatExcerpt}
                         <FileUp className="w-7 h-7 text-[#06C755]" />
                       </div>
                       <p className="text-base sm:text-lg font-bold text-[#5A4640]">
-                        {lineFileName ? `💌 已載入檔案：${lineFileName}` : '點擊選擇或拖曳 LINE 匯出的 .txt 檔案'}
+                        {lineFileName ? `💌 已載入檔案：${lineFileName}` : '點擊選擇或拖曳 LINE 匯出的 .txt 或 .csv 檔案'}
                       </p>
                       <p className="text-sm text-[#8A736A] mt-1.5 leading-relaxed">
-                        LINE 聊天室右上角選單 → 設定 →「傳送聊天紀錄」即可存出 .txt 檔
+                        支援 LINE 匯出之 .txt 檔，或 Excel／備份工具匯出之 .csv 檔（自動相容 UTF-8 與 Big5 編碼）
                       </p>
                       <div className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-emerald-700 text-sm font-bold border-2 border-emerald-200 border-b-[3px]">
                         <Upload className="w-4 h-4" />
-                        <span>{lineFileName ? '更換其他 .txt 檔案' : '選擇 .txt 文字檔'}</span>
+                        <span>{lineFileName ? '更換其他 .txt / .csv 檔案' : '選擇 .txt / .csv 檔案'}</span>
                       </div>
                     </div>
 
-                    {/* 自動日期篩選 */}
+                    {/* 自動偵測日期篩選 */}
                     {lineDates.length > 0 && (
                       <div className="bg-emerald-50/70 border-2 border-emerald-200/70 rounded-3xl p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2256,21 +2629,21 @@ ${chatExcerpt}
                             <button
                               type="button"
                               onClick={() => setSelectedLineDates(lineDates.slice(-3))}
-                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
                             >
                               最近 3 天
                             </button>
                             <button
                               type="button"
                               onClick={() => setSelectedLineDates([...lineDates])}
-                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
                             >
                               全選
                             </button>
                             <button
                               type="button"
                               onClick={() => setSelectedLineDates([])}
-                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200"
+                              className="text-sm font-bold px-3 py-1 rounded-full bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200 transition-colors"
                             >
                               取消全選
                             </button>
@@ -2286,11 +2659,12 @@ ${chatExcerpt}
                                 onClick={() => toggleLineDate(d)}
                                 className={`text-sm font-bold px-3.5 py-1.5 rounded-full border-2 transition-all ${
                                   isSelected
-                                    ? 'bg-emerald-400 text-white border-emerald-500'
+                                    ? 'bg-emerald-400 text-white border-emerald-500 shadow-sm'
                                     : 'bg-white text-[#8A736A] border-emerald-100 hover:border-emerald-300'
                                 }`}
                               >
-                                {isSelected ? '✓ ' : ''}{d}
+                                {isSelected ? '✓ ' : ''}
+                                {d}
                               </button>
                             );
                           })}
@@ -2301,15 +2675,21 @@ ${chatExcerpt}
                       </div>
                     )}
 
-                    {/* 貼上對話框 */}
+                    {/* 直接貼上或預覽 LINE 對話區 */}
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-base sm:text-lg font-bold text-[#5A4640] flex items-center gap-2">
-                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-600 text-sm">✎</span>
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-600 text-sm">
+                            ✎
+                          </span>
                           <span>或直接貼上 LINE 對話內容</span>
                         </label>
                         {lineRawText && (
-                          <button type="button" onClick={handleClearLineData} className="text-sm font-bold text-rose-400 hover:text-rose-600">
+                          <button
+                            type="button"
+                            onClick={handleClearLineData}
+                            className="text-sm font-bold text-rose-400 hover:text-rose-600 transition-colors"
+                          >
                             清除對話
                           </button>
                         )}
@@ -2322,6 +2702,7 @@ ${chatExcerpt}
                       />
                     </div>
 
+                    {/* 去識別稱呼與補充說明 */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-bold text-[#8A736A] mb-1.5 ml-1">
@@ -2333,7 +2714,7 @@ ${chatExcerpt}
                           placeholder="預設自動轉為 O生（如：陳生）"
                           value={formData.studentAlias}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                          className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] transition-all text-base font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
                         />
                       </div>
                       <div>
@@ -2345,21 +2726,24 @@ ${chatExcerpt}
                           placeholder="例：對話中「小宇媽」為案母"
                           value={lineExtraNote}
                           onChange={(e) => setLineExtraNote(e.target.value)}
-                          className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] text-base font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
+                          className="w-full px-4 py-3 border-2 border-pink-100 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none bg-[#FFFDF9] transition-all text-base font-medium text-[#5A4640] placeholder:text-[#B5A39B]"
                         />
                       </div>
                     </div>
 
-                    {/* LINE 區轉換操作 */}
+                    {/* 轉換按鈕與輸出格式 */}
                     <div className="space-y-3 pt-1">
                       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/70">
                         <span className="text-sm font-bold text-emerald-900">輸出排版格式：</span>
                         <div className="inline-flex p-1 rounded-full bg-white border border-emerald-200 gap-1">
                           <button
                             type="button"
-                            onClick={() => setOutputStyle('bullet')}
-                            className={`px-3.5 py-1.5 rounded-full text-sm font-bold transition-all flex items-center gap-1.5 ${
-                              outputStyle === 'bullet' ? 'bg-emerald-500 text-white' : 'text-[#8A736A] hover:text-emerald-700'
+                            disabled={isConvertingStyle || isLoading}
+                            onClick={() => handleSwitchOutputStyle('bullet')}
+                            className={`px-3.5 py-1.5 rounded-full text-sm font-bold transition-all flex items-center gap-1.5 disabled:opacity-50 ${
+                              outputStyle === 'bullet'
+                                ? 'bg-emerald-500 text-white shadow-sm'
+                                : 'text-[#8A736A] hover:text-emerald-700'
                             }`}
                           >
                             <List className="w-4 h-4" />
@@ -2367,9 +2751,12 @@ ${chatExcerpt}
                           </button>
                           <button
                             type="button"
-                            onClick={() => setOutputStyle('paragraph')}
-                            className={`px-3.5 py-1.5 rounded-full text-sm font-bold transition-all flex items-center gap-1.5 ${
-                              outputStyle === 'paragraph' ? 'bg-emerald-500 text-white' : 'text-[#8A736A] hover:text-emerald-700'
+                            disabled={isConvertingStyle || isLoading}
+                            onClick={() => handleSwitchOutputStyle('paragraph')}
+                            className={`px-3.5 py-1.5 rounded-full text-sm font-bold transition-all flex items-center gap-1.5 disabled:opacity-50 ${
+                              outputStyle === 'paragraph'
+                                ? 'bg-emerald-500 text-white shadow-sm'
+                                : 'text-[#8A736A] hover:text-emerald-700'
                             }`}
                           >
                             <AlignLeft className="w-4 h-4" />
@@ -2545,7 +2932,7 @@ ${chatExcerpt}
                         </label>
                         <div className="flex flex-wrap gap-2.5">
                           {SOURCE_OPTIONS.map((option) => {
-                            const checked = formData.sources.includes(option.id);
+                            const checked = Array.isArray(formData.sources) && formData.sources.includes(option.id);
                             return (
                               <label
                                 key={option.id}
@@ -2566,7 +2953,7 @@ ${chatExcerpt}
                             );
                           })}
                         </div>
-                        {formData.sources.includes('other') && (
+                        {Array.isArray(formData.sources) && formData.sources.includes('other') && (
                           <input
                             type="text"
                             name="sourceOther"
@@ -2769,11 +3156,15 @@ ${chatExcerpt}
                           <input
                             type="text"
                             name="followUpNote"
-                            placeholder={formData.needsFollowUp === 'yes' ? '請簡單輸入追蹤重點（例：下週持續觀察到校時間與上課精神）' : '若暫無追蹤需求可留空'}
+                            placeholder={
+                              formData.needsFollowUp === 'yes'
+                                ? '請簡單輸入追蹤重點（例：下週持續觀察到校時間與上課精神）'
+                                : '若暫無追蹤需求可留空'
+                            }
                             value={formData.followUpNote}
                             onChange={handleInputChange}
                             disabled={formData.needsFollowUp === 'no'}
-                            className={`flex-1 px-4 py-3 border-2 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none text-base font-medium ${
+                            className={`flex-1 px-4 py-3 border-2 rounded-2xl focus:ring-4 focus:ring-pink-100 focus:border-pink-300 outline-none transition-all text-base font-medium ${
                               formData.needsFollowUp === 'no'
                                 ? 'bg-stone-50 border-stone-200 text-stone-400 cursor-not-allowed'
                                 : 'bg-[#FFFDF9] border-pink-100 text-[#5A4640]'
@@ -2786,7 +3177,11 @@ ${chatExcerpt}
                               disabled={isSuggestingFollowUp}
                               className="text-sm sm:text-base font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 px-4 py-3 rounded-full transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap border-2 border-emerald-200 border-b-[3px] active:translate-y-0.5"
                             >
-                              {isSuggestingFollowUp ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />}
+                              {isSuggestingFollowUp ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <ListChecks className="w-4 h-4" />
+                              )}
                               <span>AI 建議重點</span>
                             </button>
                           )}
@@ -3040,7 +3435,7 @@ ${chatExcerpt}
                         )}
                         <textarea
                           className="w-full flex-1 min-h-[400px] p-5 sm:p-6 text-base sm:text-lg font-medium text-[#5A4640] bg-transparent outline-none resize-y leading-9 custom-scrollbar"
-                          value={generatedVersions[activeTab]}
+                          value={generatedVersions[activeTab] || ''}
                           onChange={(e) => {
                             const newValue = e.target.value;
                             const otherStyle = outputStyle === 'bullet' ? 'paragraph' : 'bullet';
@@ -3095,7 +3490,6 @@ ${chatExcerpt}
                     <X className="w-5 h-5" />
                   </button>
                 </div>
-                {/* 抽屜內 JSON 備份／還原工具列 */}
                 <div className="px-5 py-3 bg-white/90 border-b border-pink-100 grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -3222,7 +3616,6 @@ ${chatExcerpt}
                     </select>
                   </div>
 
-                  {/* 一鍵測試連線按鈕與結果顯示 */}
                   <button
                     type="button"
                     onClick={handleTestApiConnection}
@@ -3302,7 +3695,7 @@ ${chatExcerpt}
             <div className="fixed inset-0 bg-[#5A4640]/30 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setAlertMsg('')}>
               <div className="bg-white p-6 sm:p-7 rounded-[2.25rem] shadow-2xl max-w-sm w-full text-center border-2 border-pink-200" onClick={(e) => e.stopPropagation()}>
                 <div className="bg-amber-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner text-3xl">🌷</div>
-                <p className="text-[#5A4640] font-bold mb-6 text-lg leading-relaxed">{alertMsg}</p>
+                <p className="text-[#5A4640] font-bold mb-6 text-lg leading-relaxed whitespace-pre-line">{alertMsg}</p>
                 <button
                   type="button"
                   onClick={() => setAlertMsg('')}
